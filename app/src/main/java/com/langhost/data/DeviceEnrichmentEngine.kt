@@ -50,7 +50,11 @@ internal class DeviceEnrichmentEngine(
             emptyList()
         }
         val saved = loadCustomization(stableId, legacyIds)
-        val previous = existingByStableId ?: existing
+        // IP equality alone does not establish physical identity.
+        val previous = listOfNotNull(existingByStableId, existing)
+            .firstOrNull { it.networkScope == networkScope && it.stableId == stableId }
+        // Endpoint-specific evidence cannot follow a device to a different address.
+        val previousEndpoint = previous?.takeIf { it.ip == ip }
         val evidence = when {
             ip == localIp -> DiscoveryEvidence.LOCAL_INTERFACE
             hasTcpResponse -> DiscoveryEvidence.TCP_RESPONSE
@@ -63,11 +67,7 @@ internal class DeviceEnrichmentEngine(
         }
         val lastConfirmedOnline = when {
             ip == localIp || hasTcpResponse || hasNsdServiceObservation || hasSsdpObservation || hasHostReachabilityProbe -> now
-            previousHasConfirmation(existingByStableId, existing) -> maxOf(
-                existingByStableId?.lastConfirmedOnline ?: 0L,
-                existing?.lastConfirmedOnline ?: 0L
-            )
-            else -> 0L
+            else -> previousEndpoint?.lastConfirmedOnline ?: 0L
         }
         val firstSeen = when {
             saved.firstSeen > 0 -> saved.firstSeen
@@ -78,8 +78,8 @@ internal class DeviceEnrichmentEngine(
         // Do not use reverse DNS in the scan hot path; bounded NetBIOS + cached fallback only.
         val hostname = resolveHostname(ip).ifBlank { previous?.hostname.orEmpty() }
         val vendor = if (randomMac) "Random MAC" else lookupVendor(macFinal)
-        val ports = previous?.openPorts.orEmpty()
-        val httpFingerprint = previous?.httpFingerprint.orEmpty()
+        val ports = previousEndpoint?.openPorts.orEmpty()
+        val httpFingerprint = previousEndpoint?.httpFingerprint.orEmpty()
         val classification = DeviceTypeClassifier.classify(
             hostname = hostname,
             vendor = vendor.ifBlank { previous?.vendor.orEmpty() },
@@ -99,8 +99,8 @@ internal class DeviceEnrichmentEngine(
             lastConfirmedOnline = lastConfirmedOnline,
             discoveryEvidence = evidence,
             openPorts = ports,
-            portsScannedAt = previous?.portsScannedAt ?: 0L,
-            osGuess = previous?.osGuess ?: Device.guessOs(ports, vendor, hostname),
+            portsScannedAt = previousEndpoint?.portsScannedAt ?: 0L,
+            osGuess = previousEndpoint?.osGuess ?: Device.guessOs(ports, vendor, hostname),
             nickname = saved.nickname.ifBlank { previous?.nickname.orEmpty() },
             notes = saved.notes.ifBlank { previous?.notes.orEmpty() },
             isFavorite = saved.isFavorite || (previous?.isFavorite == true),
@@ -111,18 +111,16 @@ internal class DeviceEnrichmentEngine(
             typeConfidence = classification.confidence,
             typeEvidence = classification.signals,
             httpFingerprint = httpFingerprint,
-            protocolEvidence = (if (replaceProtocolEvidence) protocolEvidence else previous?.protocolEvidence.orEmpty() + protocolEvidence)
+            protocolEvidence = (if (replaceProtocolEvidence) protocolEvidence else previousEndpoint?.protocolEvidence.orEmpty() + protocolEvidence)
                 .distinct()
                 .take(MAX_PROTOCOL_EVIDENCE),
             isRandomMac = randomMac,
             tags = previous?.tags.orEmpty(),
-            auditedPorts = previous?.auditedPorts.orEmpty(),
-            auditedPortResults = previous?.auditedPortResults.orEmpty()
+            auditedPorts = previousEndpoint?.auditedPorts.orEmpty(),
+            auditedPortResults = previousEndpoint?.auditedPortResults.orEmpty()
         )
     }
 
     private companion object { const val MAX_PROTOCOL_EVIDENCE = 32 }
 
-    private fun previousHasConfirmation(primary: Device?, fallback: Device?): Boolean =
-        (primary?.lastConfirmedOnline ?: 0L) > 0L || (fallback?.lastConfirmedOnline ?: 0L) > 0L
 }

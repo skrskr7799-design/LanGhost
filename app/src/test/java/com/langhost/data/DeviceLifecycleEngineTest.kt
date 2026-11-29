@@ -162,6 +162,13 @@ class DeviceLifecycleEngineTest {
         assertTrue(result.isEmpty())
     }
 
+    @Test
+    fun reassignedIpDoesNotShowOldIdentityAsCurrentEndpoint() {
+        val old = device("192.168.1.20", "00:11:22:33:44:55", lastSeen = now - 1000L)
+        val fresh = device(old.ip, "00:11:22:33:44:66", lastSeen = now)
+        assertEquals(listOf(fresh), engine.reconcile(listOf(fresh), listOf(old), SCOPE, now))
+    }
+
     private fun device(
         ip: String,
         mac: String,

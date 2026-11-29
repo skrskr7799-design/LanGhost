@@ -288,7 +288,8 @@ class NetworkRepository(context: Context) {
                 val existingByIp = devicesCache.values.firstOrNull {
                     it.ip == ip && it.networkScope == networkScope
                 }
-                val mac = arpDevices[ip].orEmpty().ifBlank { existingByIp?.mac.orEmpty() }
+                // Never infer a current MAC from an old DHCP address.
+                val mac = arpDevices[ip].orEmpty()
                 deviceEnrichmentEngine.enrich(
                     ip = ip,
                     mac = mac,
@@ -501,11 +502,17 @@ class NetworkRepository(context: Context) {
         commitIfCurrentNetwork(device.networkScope) {
             val current = _devices.value.firstOrNull { device.hasSameEndpointAs(it) } ?: return@commitIfCurrentNetwork
             val hostname = current.hostname.ifBlank { nb }
+            val fingerprint = http.ifBlank { current.httpFingerprint }
+            val classification = com.langhost.data.model.DeviceTypeClassifier.classify(
+                hostname, current.vendor, current.openPorts, current.isGateway, fingerprint
+            )
             val updated = current.copy(
                 hostname = hostname,
-                httpFingerprint = http.ifBlank { current.httpFingerprint },
+                httpFingerprint = fingerprint,
                 osGuess = Device.guessOs(current.openPorts, current.vendor, hostname),
-                deviceType = Device.guessType(current.openPorts, current.vendor, hostname, current.isGateway)
+                deviceType = classification.type,
+                typeConfidence = classification.confidence,
+                typeEvidence = classification.signals
             )
             devicesCache[updated.stableId] = updated
             _devices.update { list ->

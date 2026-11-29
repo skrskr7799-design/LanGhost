@@ -34,11 +34,13 @@ class DeviceLifecycleEngine(
             .groupBy { it.stableId }
             .mapValues { (_, snapshots) -> selectSnapshot(snapshots) }
 
+        val currentlyObservedIps = onlineById.values.mapTo(hashSetOf()) { it.ip }
         val offlineById = cachedDevices
             .asSequence()
             .filter { device ->
                 device.networkScope == networkScope &&
                     device.stableId !in onlineById &&
+                    device.ip !in currentlyObservedIps &&
                     now - device.lastSeen >= 0L &&
                     now - device.lastSeen < offlineRetentionMs
             }

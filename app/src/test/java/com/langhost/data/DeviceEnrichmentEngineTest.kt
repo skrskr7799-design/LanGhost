@@ -318,4 +318,53 @@ class DeviceEnrichmentEngineTest {
         assertTrue(result.protocolEvidence.isEmpty())
     }
 
+
+    @Test
+    fun changedOrMissingMacDoesNotInheritOldIdentity() = runBlocking {
+        val engine = DeviceEnrichmentEngine({ _, _ -> DeviceCustomization() }, { "" }, { "" })
+        val old = Device(ip = "192.168.1.50", mac = "00:11:22:33:44:55",
+            networkScope = "scope", hostname = "old", vendor = "Old vendor",
+            nickname = "Private name", notes = "Private notes", isFavorite = true,
+            isWatched = true, openPorts = listOf(22), portsScannedAt = 100L,
+            lastConfirmedOnline = 100L, httpFingerprint = "old", auditedPorts = listOf(22))
+        for (observedMac in listOf("00:11:22:33:44:66", "")) {
+            val fresh = engine.enrich(ip = old.ip, mac = observedMac, bssid = "",
+                networkScope = "scope", legacyNetworkScope = "scope",
+                localIp = "192.168.1.2", gateway = "192.168.1.1",
+                existing = old, existingByStableId = old, now = 200L)
+            assertEquals(observedMac, fresh.mac)
+            assertEquals("", fresh.nickname)
+            assertEquals("", fresh.notes)
+            assertEquals("", fresh.hostname)
+            assertEquals("", fresh.vendor)
+            assertEquals("", fresh.httpFingerprint)
+            assertFalse(fresh.isFavorite)
+            assertFalse(fresh.isWatched)
+            assertTrue(fresh.openPorts.isEmpty())
+            assertTrue(fresh.auditedPorts.isEmpty())
+            assertEquals(0L, fresh.lastConfirmedOnline)
+            assertEquals(0L, fresh.portsScannedAt)
+        }
+    }
+
+    @Test
+    fun matchingMacAtNewIpKeepsIdentityButNotEndpointEvidence() = runBlocking {
+        val engine = DeviceEnrichmentEngine({ _, _ -> DeviceCustomization() }, { "" }, { "" })
+        val old = Device(ip = "192.168.1.50", mac = "00:11:22:33:44:55",
+            networkScope = "scope", nickname = "NAS", notes = "storage",
+            openPorts = listOf(22), portsScannedAt = 100L, lastConfirmedOnline = 100L,
+            httpFingerprint = "old", auditedPorts = listOf(22))
+        val fresh = engine.enrich(ip = "192.168.1.51", mac = old.mac, bssid = "",
+            networkScope = "scope", legacyNetworkScope = "scope",
+            localIp = "192.168.1.2", gateway = "192.168.1.1",
+            existing = null, existingByStableId = old, now = 200L)
+        assertEquals(old.stableId, fresh.stableId)
+        assertEquals("NAS", fresh.nickname)
+        assertEquals("storage", fresh.notes)
+        assertEquals(0L, fresh.portsScannedAt)
+        assertEquals(0L, fresh.lastConfirmedOnline)
+        assertTrue(fresh.openPorts.isEmpty())
+        assertTrue(fresh.auditedPorts.isEmpty())
+        assertEquals("", fresh.httpFingerprint)
+    }
 }
