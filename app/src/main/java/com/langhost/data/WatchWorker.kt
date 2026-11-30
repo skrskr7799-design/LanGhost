@@ -30,7 +30,9 @@ class WatchWorker(
             val repository = NetworkRepository.getInstance(applicationContext)
             val result = repository.scanDevices() ?: return Result.success()
 
-            if (settings.notifyNewDevices && result.newConfirmedDevices.isNotEmpty()) {
+            val latest = appSettings.settingsFlow.first()
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (latest.watchModeEnabled && latest.notifyNewDevices && result.newConfirmedDevices.isNotEmpty()) {
                 NotificationHelper.notifyNewDevices(applicationContext)
             }
 

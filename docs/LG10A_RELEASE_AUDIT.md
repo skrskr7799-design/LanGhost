@@ -9,3 +9,7 @@ Open: review history write/clear coordination, accepted security audit endpoints
 ## LG-10A.1A — second pass
 
 IPv6 verification now considers longest matching route and rejects conflicting best routes, including non-unicast routes on API 33+. Security audit archive and count use accepted endpoints only, captured timestamp, and route check before write. Empty or partial accepted inventory is not marked complete. History clear already shares scanMutex with inventory, security, manual ports and Doctor; database-level read/clear and acknowledgement atomicity remain for LG-10A.1C. Runtime tests pending.
+
+## LG-10A.1B — privacy first pass
+
+Masked text/CSV exports omit free-form hostnames, notes, vendor, OS and nicknames rather than attempting incomplete substitution. Temporary share files have unique names to avoid overwriting previously granted URIs. WatchWorker rereads preferences and checks cancellation before notifying. LockGate reviewed: fail-closed initial state, secure window and lifecycle epoch already present. Remaining: report image/text, settings read failures, UI masking, cache retention, actual biometric lifecycle and export tests. Masking is partial, not anonymization.

@@ -21,6 +21,8 @@ internal object ShareFileStore {
                 file.delete()
             }
         }
-        return File(directory, fileName)
+        val extension = fileName.substringAfterLast('.', "tmp")
+        require(extension.matches(Regex("[a-zA-Z0-9]{1,8}")))
+        return File.createTempFile(fileName.substringBeforeLast('.') + "_", ".$extension", directory)
     }
 }
