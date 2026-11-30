@@ -29,3 +29,7 @@ Added Python SQLite regression coverage for all five upgrade paths to v6, integr
 ## LG-10A.1D — first pass
 
 Remove stale WifiInfo on missing transport info callback; preserve original network token on snapshot failure. Remove redundant per-port full network refresh for manual/security port batches (batch checkpoint remains; repository socket creation independently checks captured Android route and generation). Serialize share file creation and tolerate concurrent directory creation. Socket caps and use/finally cleanup reviewed; blocking connect cancellation remains bounded by connect timeout, not immediate. No measured performance claims; physical profiling pending.
+
+### CI correction
+
+Restore per-port scope checks in NetworkProbeEngine after securityProbeRecordsOpenPortAndChecksNetworkScope failed. Preserve the tested route safety contract; other resource lifecycle fixes remain. Defer route refresh optimization until measured and covered by equivalent safety tests.

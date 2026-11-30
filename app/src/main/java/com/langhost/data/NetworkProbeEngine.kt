@@ -140,6 +140,7 @@ internal class NetworkProbeEngine(
         ) { port ->
             portProbeSemaphore.withPermit {
                 currentCoroutineContext().ensureActive()
+                ensureCurrentNetworkScope(expectedNetworkScope)
                 try {
                     createSocket().use { socket ->
                         socket.connect(InetSocketAddress(ip, port), timeoutMs)
@@ -172,6 +173,7 @@ internal class NetworkProbeEngine(
         ) { port ->
             portProbeSemaphore.withPermit {
                 currentCoroutineContext().ensureActive()
+                ensureCurrentNetworkScope(expectedNetworkScope)
                 val startedAt = System.nanoTime()
                 try {
                     createSocket().use { socket ->
