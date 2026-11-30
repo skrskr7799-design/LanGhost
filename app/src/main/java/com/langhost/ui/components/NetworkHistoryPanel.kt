@@ -14,7 +14,7 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-fun NetworkHistoryPanel(viewModel: DashboardViewModel, lastScanTime: Long, scanning: Boolean) {
+fun NetworkHistoryPanel(viewModel: DashboardViewModel, lastScanTime: Long, scanning: Boolean, mask: Boolean) {
     var history by remember { mutableStateOf<NetworkHistory?>(null) }
     var confirm by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
@@ -35,6 +35,10 @@ fun NetworkHistoryPanel(viewModel: DashboardViewModel, lastScanTime: Long, scann
                     HistoryStatus.READY -> {
                         Text("${current.totalScans} сканирований · ${current.retainedIdentities} MAC-идентификаторов", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                         if (current.scans.isEmpty()) Text("Завершите сканирование для создания первой записи.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        if (current.events.isNotEmpty()) {
+                            Text("СЕТЕВЫЕ СОБЫТИЯ", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                            current.events.take(5).forEach { event -> HistoryEventRow(event, mask) }
+                        }
                         current.scans.forEach { scan ->
                             HorizontalDivider()
                             Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(scan.finishedAt)), style = MaterialTheme.typography.bodySmall, color = TextPrimary)
@@ -64,4 +68,17 @@ fun NetworkHistoryPanel(viewModel: DashboardViewModel, lastScanTime: Long, scann
         }) { Text("Очистить") } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Отмена") } }
     )
+}
+
+@Composable
+internal fun HistoryEventRow(event: com.langhost.data.model.HistoryEvent, mask: Boolean) {
+    val address = com.langhost.data.PrivacyFormatter.ip(event.address, mask)
+    val description = when (event.kind) {
+        com.langhost.data.model.HistoryEventKind.NEW_CONFIRMED -> "Впервые подтверждён в сохранённой истории: $address"
+        com.langhost.data.model.HistoryEventKind.ADDRESS_CHANGED ->
+            "Адрес MAC-идентификатора изменился: ${com.langhost.data.PrivacyFormatter.ip(event.previousAddress.orEmpty(), mask)} → $address"
+    }
+    Text(description, style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+    Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(event.at)),
+        style = MaterialTheme.typography.labelSmall, color = TextTertiary)
 }

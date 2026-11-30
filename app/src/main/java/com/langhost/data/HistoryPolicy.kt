@@ -28,7 +28,8 @@ internal data class ArchivedEndpoint(
     val observedAt: Long,
     val evidence: String,
     val confirmed: Boolean,
-    val typeHint: String
+    val typeHint: String,
+    val serviceTypes: List<String> = emptyList()
 )
 
 internal data class HistoryBatch(
@@ -61,12 +62,52 @@ internal fun historyBatch(network: NetworkInfo, coverage: ScanCoverage, observed
             val device = devices.first()
             val ids = devices.map { archivedIdentity(it) }.distinct()
             ArchivedEndpoint(4, ip, ids.singleOrNull(), observedAt, device.discoveryEvidence.name,
-                devices.any { it.lastConfirmedOnline == observedAt }, device.deviceType.name)
+                devices.any { it.lastConfirmedOnline == observedAt }, device.deviceType.name,
+                serviceTypeTokens(device.protocolEvidence))
         } + coverage.ipv6.advertisedEndpoints.distinctBy { it.address }.map {
             ArchivedEndpoint(6, it.address, null, observedAt, "DNS_SD:" + it.tcpCheck.name,
-                it.tcpCheck == Ipv6TcpCheck.RESPONDED, "UNKNOWN")
+                it.tcpCheck == Ipv6TcpCheck.RESPONDED, "UNKNOWN", serviceTypeTokens(it.protocolEvidence))
         }
     val bounded = endpoints.sortedWith(compareByDescending<ArchivedEndpoint> { it.confirmed }.thenBy { it.family }.thenBy { it.address })
         .take(MAX_HISTORY_ENDPOINTS)
     return HistoryBatch(scope, startedAt, finishedAt, coverage, bounded, endpoints.size > bounded.size)
+}
+
+/** Store only bounded protocol type tokens, not device names or arbitrary TXT/LOCATION data. */
+internal fun serviceTypeTokens(evidence: List<com.langhost.data.model.ProtocolEvidence>): List<String> =
+    evidence.asSequence().filter { it.source == com.langhost.data.model.ProtocolEvidenceSource.DNS_SD }
+        .map { it.serviceType.trim().lowercase().trimEnd('.').removeSuffix(".local") }
+        .filter { Regex("_[a-z0-9-]{1,40}\\._(tcp|udp)").matches(it) }
+        .distinct().sorted().take(16).toList()
+
+internal data class PendingHistoryEvent(
+    val identityId: String,
+    val kind: com.langhost.data.model.HistoryEventKind,
+    val address: String,
+    val previousAddress: String? = null
+)
+
+/** Compare only confirmed unambiguous single-address sets for a scoped MAC token. */
+internal fun historyEvents(
+    hasBaseline: Boolean,
+    previousConfirmed: Map<String, Set<String>>,
+    everConfirmed: Set<String>,
+    endpoints: List<ArchivedEndpoint>
+): List<PendingHistoryEvent> {
+    if (!hasBaseline) return emptyList()
+    return endpoints.filter { it.family == 4 && it.confirmed && it.identityId != null }
+        .groupBy { it.identityId!! }
+        .mapNotNull { (identity, rows) ->
+            val address = rows.map { it.address }.distinct().singleOrNull() ?: return@mapNotNull null
+            // Other (including passive) addresses for this token make the move ambiguous.
+            if (endpoints.any { it.identityId == identity && it.address != address }) return@mapNotNull null
+            val prior = previousConfirmed[identity]?.singleOrNull()
+            when {
+                prior != null && prior != address ->
+                    PendingHistoryEvent(identity, com.langhost.data.model.HistoryEventKind.ADDRESS_CHANGED, address, prior)
+                identity !in everConfirmed ->
+                    PendingHistoryEvent(identity, com.langhost.data.model.HistoryEventKind.NEW_CONFIRMED, address)
+                else -> null
+            }
+        }
 }

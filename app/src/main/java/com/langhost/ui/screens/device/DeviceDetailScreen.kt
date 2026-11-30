@@ -235,6 +235,7 @@ fun DeviceDetailScreen(
             }
 
             key(device.stableId, device.ip, device.networkBssid) { PingHistorySection(device = device) }
+            com.langhost.ui.components.DeviceHistoryPanel(device, repository, appSettings.maskNetworkIdentifiers)
 
             if (device.mac.isNotBlank() && !device.isLocalDevice) {
                 Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Surface), shape = LanGhostShapes.card) {

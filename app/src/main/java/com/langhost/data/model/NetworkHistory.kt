@@ -18,5 +18,31 @@ data class NetworkHistory(
     val scans: List<HistoryScan> = emptyList(),
     val retainedIdentities: Int = 0,
     val totalScans: Int = 0,
-    val lastWriteFailed: Boolean = false
+    val lastWriteFailed: Boolean = false,
+    val events: List<HistoryEvent> = emptyList()
+)
+
+enum class HistoryEventKind { NEW_CONFIRMED, ADDRESS_CHANGED }
+
+data class HistoryEvent(
+    val kind: HistoryEventKind,
+    val at: Long,
+    val address: String,
+    val previousAddress: String? = null
+)
+
+data class DeviceHistoryObservation(
+    val at: Long,
+    val address: String,
+    val confirmed: Boolean,
+    val serviceTypes: List<String> = emptyList()
+)
+
+data class DeviceServiceCheck(val at: Long, val address: String, val openPorts: List<Int>)
+
+data class DeviceHistory(
+    val status: HistoryStatus = HistoryStatus.UNTRUSTED_NETWORK,
+    val observations: List<DeviceHistoryObservation> = emptyList(),
+    val events: List<HistoryEvent> = emptyList(),
+    val serviceChecks: List<DeviceServiceCheck> = emptyList()
 )

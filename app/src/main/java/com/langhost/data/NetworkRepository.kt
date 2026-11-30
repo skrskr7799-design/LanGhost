@@ -86,6 +86,8 @@ class NetworkRepository(context: Context) {
     private val scanSession = ScanSessionController()
     private val historyStore = NetworkHistoryStore(appContext)
     @Volatile private var historyWriteFailureScope: String? = null
+    private val _historyRevision = MutableStateFlow(0L)
+    val historyRevision: StateFlow<Long> = _historyRevision.asStateFlow()
     val scanProgress = scanSession.progress
 
     fun cancelInventoryScan(): Boolean = scanSession.cancel()
@@ -461,9 +463,10 @@ class NetworkRepository(context: Context) {
                 currentCoroutineContext().ensureActive()
                 try {
                     historyStore.append(archive)
+                    _historyRevision.update { it + 1 }
                     if (historyWriteFailureScope == archive.scope) historyWriteFailureScope = null
                 } catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { historyWriteFailureScope = archive.scope }
+                catch (_: Exception) { historyWriteFailureScope = archive.scope; _historyRevision.update { it + 1 } }
             }
             // Persist only a published observation batch, not an abandoned scan.
             devicePreferences.saveKnownIds(knownDevices.map { it.stableId }, onlineDevices)
@@ -498,11 +501,23 @@ class NetworkRepository(context: Context) {
         else com.langhost.data.model.NetworkHistory()
     }
 
+    suspend fun readDeviceHistory(device: Device): com.langhost.data.model.DeviceHistory = withContext(Dispatchers.IO) {
+        val scope = trustedHistoryScope(_networkInfo.value)
+        val identity = archivedIdentity(device)
+        if (scope == null || scope != device.networkScope || identity == null)
+            return@withContext com.langhost.data.model.DeviceHistory()
+        val result = try { historyStore.readDevice(scope, identity, System.currentTimeMillis()) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { com.langhost.data.model.DeviceHistory(com.langhost.data.model.HistoryStatus.UNAVAILABLE) }
+        if (trustedHistoryScope(_networkInfo.value) == scope) result else com.langhost.data.model.DeviceHistory()
+    }
+
     suspend fun clearNetworkHistory(): Boolean = withContext(Dispatchers.IO) {
         if (!scanMutex.tryLock()) return@withContext false
         try {
             historyStore.clear()
             historyWriteFailureScope = null
+            _historyRevision.update { it + 1 }
             true
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { false }
@@ -628,6 +643,15 @@ class NetworkRepository(context: Context) {
         ensureCurrentNetworkScope(expectedScope)
         val updated = updateDevicePorts(currentDevice, ports)
             ?: return@withContext null
+        ensureCurrentNetworkScope(expectedScope)
+        val identity = archivedIdentity(updated)
+        if (identity != null && trustedHistoryScope(_networkInfo.value) == expectedScope) {
+            try {
+                if (historyStore.appendServiceCheck(expectedScope, identity, updated.ip, updated.portsScannedAt, ports))
+                    _historyRevision.update { it + 1 }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { historyWriteFailureScope = expectedScope; _historyRevision.update { it + 1 } }
+        }
         ports
         } finally {
             scanMutex.unlock()
