@@ -137,7 +137,12 @@ internal class AndroidWifiScanPlatform(
                     },
                     centerFrequency0Mhz = result.centerFreq0.takeIf { it > 0 },
                     centerFrequency1Mhz = result.centerFreq1.takeIf { it > 0 },
-                    nonContiguous80 = result.channelWidth == 4
+                    nonContiguous80 = result.channelWidth == 4,
+                    observedElapsedMs = (result.timestamp / 1000L).takeIf { it > 0 },
+                    wifiStandard = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) result.wifiStandard.takeIf { it > 0 } else null,
+                    protectedManagementFramesRequired = result.capabilities.orEmpty().contains("MFPR", ignoreCase = true),
+                    protectedManagementFramesCapable = result.capabilities.orEmpty().contains("MFPC", ignoreCase = true),
+                    wpsAdvertised = result.capabilities.orEmpty().contains("[WPS]", ignoreCase = true)
                 )
             }
             .filter { it.bssid.isNotBlank() }

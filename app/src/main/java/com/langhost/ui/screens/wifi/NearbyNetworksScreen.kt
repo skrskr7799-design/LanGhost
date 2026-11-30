@@ -392,6 +392,11 @@ private fun WifiEmptyState(title: String, message: String, icon: androidx.compos
 @Composable
 private fun WifiNetworkCard(network: WifiNetwork, maskIdentifiers: Boolean) {
     val tone = signalColor(network.signalDbm)
+    var elapsed by remember(network) { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
+    LaunchedEffect(network) {
+        while (true) { elapsed = android.os.SystemClock.elapsedRealtime(); kotlinx.coroutines.delay(15000) }
+    }
+    val age = com.langhost.data.wifiObservationAge(network.observedElapsedMs, elapsed)
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = if (network.isCurrent) Primary.copy(alpha = 0.11f) else Surface,
@@ -418,6 +423,19 @@ private fun WifiNetworkCard(network: WifiNetwork, maskIdentifiers: Boolean) {
                 WifiDetail("Частота", "${network.frequencyMhz} MHz", Modifier.weight(1f))
                 WifiDetail("BSSID", PrivacyFormatter.bssid(network.bssid, maskIdentifiers), Modifier.weight(1.4f))
             }
+            Text(buildList {
+                add("Ширина: " + (if(network.nonContiguous80) "80+80 МГц" else network.channelWidthMhz?.let { "$it МГц" } ?: "неизвестна"))
+                network.centerFrequency0Mhz?.let { add("Центр: $it МГц") }
+                if(network.nonContiguous80) network.centerFrequency1Mhz?.let { add("Второй центр: $it МГц") }
+                com.langhost.data.wifiStandardLabel(network.wifiStandard)?.let { add(it) }
+            }.joinToString(" · "),style = MaterialTheme.typography.bodySmall,color = TextSecondary)
+            Text(buildList {
+                if(network.protectedManagementFramesRequired) add("PMF: обязателен")
+                else if(network.protectedManagementFramesCapable) add("PMF: заявлена поддержка")
+                else add("PMF: нет данных")
+                if(network.wpsAdvertised) add("WPS объявлен")
+                add(age?.let { "Наблюдение: ${it/1000} с назад" } ?: "Возраст наблюдения неизвестен")
+            }.joinToString(" · "),style = MaterialTheme.typography.bodySmall,color = if(age == null || age > 300000) Warning else TextSecondary)
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 repeat(5) { index ->
                     Box(Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(3.dp)).background(if (index < signalBars(network.signalDbm)) tone else SurfaceVariant))

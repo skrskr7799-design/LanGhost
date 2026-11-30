@@ -138,3 +138,6 @@ Dedicated TCP audit targets must be positively confirmed in the latest inventory
 
 ## LG-07.1 — width-aware spectral estimate
 Android scan width and center frequencies, 20/40/80/160/320 and noncontiguous 80+80, conservative primary-only fallback, 20 MHz candidate overlap, no measured airtime or regulatory recommendation. Three regression tests. UI redesign deferred to LG-08 discussion.
+
+## LG-07.2 — Wi-Fi environment metadata
+ScanResult monotonic observation timestamp, Android API 30+ advertised Wi-Fi standard, positive PMF/WPS markers, width and center frequencies exposed in existing cards. Missing markers do not prove disabled security. Per-row age refreshed every 15 seconds. Two policy tests; physical device validation pending. Full redesign deferred.
