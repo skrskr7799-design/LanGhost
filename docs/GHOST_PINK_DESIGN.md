@@ -16,3 +16,5 @@ LG-08.5A: Wi-Fi inventory Ghost Pink surfaces, adaptive split view, scrollable b
 LG-08.5B: frequency-proportional rectangular occupied-band visualization using the same segment geometry as overlap calculation, RSSI axis, current BSSID accent, band-scoped candidates, suppression after unsuccessful scans, scrollable tablet inventory. Not a spectrum measurement. Physical rendering pending.
 
 LG-08.5C: branded Network Doctor panel, explicit stage timeline (stage progression is not a successful check), focus hypothesis card, individual findings and archive cards, saved external opt-in, synchronous launch guard and route-scoped error handling. No new probes. Physical validation pending.
+
+LG-08.6A: security findings moved ahead of historical drift, branded posture and severity tiles, neutral empty state, chamfered action/finding/drift cards, masked SSID/subnet and device-related evidence, stale diff suppression, adaptive width. No new audit probes. Physical rendering pending.
