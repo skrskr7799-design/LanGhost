@@ -23,7 +23,7 @@ object ReportShare {
             appendLine("LanGhost — отчёт о сети")
             appendLine(date)
             appendLine("—".repeat(28))
-            appendLine("SSID: ${network.ssid}")
+            appendLine("SSID: ${if(maskIdentifiers) "Скрыто" else network.ssid}")
             appendLine("BSSID: ${PrivacyFormatter.bssid(network.bssid, maskIdentifiers)}")
             appendLine("Шлюз: ${PrivacyFormatter.ip(network.gateway, maskIdentifiers)}")
             appendLine("Канал: ${network.channel} · ${network.signalDbm} dBm")
@@ -88,7 +88,7 @@ object ReportShare {
         var y = 120f
         c.drawText("LanGhost", 80f, y, titlePaint)
         y += 80f
-        c.drawText(network.ssid.ifBlank { "Сеть" }, 80f, y, accent)
+        c.drawText(if(maskIdentifiers) "Сеть" else network.ssid.ifBlank { "Сеть" }, 80f, y, accent)
         y += 70f
         c.drawText("Канал ${network.channel} · ${network.signalDbm} dBm", 80f, y, body)
         y += 55f

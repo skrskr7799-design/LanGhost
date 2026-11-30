@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -12,6 +13,9 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -48,7 +52,7 @@ fun NetworkProfilesScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var showAdd by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
-    var selectedId by remember { mutableStateOf<String?>(null) }
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = profiles.firstOrNull { it.id == selectedId }
         ?: profiles.firstOrNull { it.id == activeId }
         ?: profiles.firstOrNull()
@@ -66,6 +70,7 @@ fun NetworkProfilesScreen(onBack: () -> Unit) {
                 actions = {
                     IconButton(enabled = network.isConnected && network.ssid.isNotBlank() && network.ssid != "—", onClick = {
                         name = when {
+                            mask -> "Сеть"
                             network.ssid.contains("home", true) -> "Дом"
                             network.ssid.isNotBlank() && network.ssid != "—" -> network.ssid.take(20)
                             else -> "Дом"
@@ -81,7 +86,7 @@ fun NetworkProfilesScreen(onBack: () -> Unit) {
         BoxWithConstraints(
             modifier = Modifier.fillMaxSize().padding(padding)
         ) {
-            val wide = maxWidth >= 840.dp
+            val wide = maxWidth >= 680.dp
             if (wide) {
                 Row(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp),
@@ -95,13 +100,13 @@ fun NetworkProfilesScreen(onBack: () -> Unit) {
                         )
                         Spacer(Modifier.height(22.dp))
                         CurrentNetworkPanel(
-                            ssid = network.ssid,
+                            ssid = if(mask) "Скрыто" else network.ssid,
                             bssid = PrivacyFormatter.bssid(network.bssid, mask),
                             isConnected = network.isConnected
                         )
                         Spacer(Modifier.height(18.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("СОХРАНЁННЫЕ", style = MaterialTheme.typography.labelSmall, color = AccentCyan)
+                            Text("СОХРАНЁННЫЕ", style = MaterialTheme.typography.labelSmall, color = Primary)
                             Spacer(Modifier.weight(1f))
                             Text("${profiles.size}", style = MaterialTheme.typography.labelMedium, color = TextTertiary)
                         }
@@ -135,7 +140,7 @@ fun NetworkProfilesScreen(onBack: () -> Unit) {
                             }
                         }
                     }
-                    Column(modifier = Modifier.weight(0.95f).fillMaxHeight()) {
+                    Column(modifier = Modifier.weight(0.95f).fillMaxHeight().verticalScroll(rememberScrollState())) {
                         if (selected != null) {
                             ProfileDetailPanel(
                                 profile = selected,
@@ -176,14 +181,14 @@ fun NetworkProfilesScreen(onBack: () -> Unit) {
                     }
                     item {
                         CurrentNetworkPanel(
-                            ssid = network.ssid,
+                            ssid = if(mask) "Скрыто" else network.ssid,
                             bssid = PrivacyFormatter.bssid(network.bssid, mask),
                             isConnected = network.isConnected
                         )
                     }
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("СОХРАНЁННЫЕ ПРОФИЛИ", style = MaterialTheme.typography.labelSmall, color = AccentCyan)
+                            Text("СОХРАНЁННЫЕ ПРОФИЛИ", style = MaterialTheme.typography.labelSmall, color = Primary)
                             Spacer(Modifier.weight(1f))
                             Text("${profiles.size}", style = MaterialTheme.typography.labelMedium, color = TextTertiary)
                         }
@@ -194,7 +199,7 @@ fun NetworkProfilesScreen(onBack: () -> Unit) {
                                 title = "Пока нет профилей",
                                 description = "Добавьте текущую сеть, чтобы закрепить её как Дом, Работа или другое место.",
                                 icon = Icons.Default.Wifi,
-                                actionLabel = "Добавить профиль",
+                                actionLabel = if(network.isConnected && network.ssid.isNotBlank() && network.ssid != "—") "Добавить профиль" else null,
                                 onAction = { showAdd = true }
                             )
                         }
@@ -224,10 +229,11 @@ fun NetworkProfilesScreen(onBack: () -> Unit) {
                             value = name,
                             onValueChange = { name = it },
                             label = { Text("Название (Дом, Работа…)") },
-                            singleLine = true
+                            singleLine = true,
+                            shape=CutCornerShape(10.dp)
                         )
                         Text(
-                            "Привязка к текущей сети: ${network.ssid.ifBlank { "—" }} · ${PrivacyFormatter.bssid(network.bssid, mask)}",
+                            "Привязка к текущей сети: ${if(mask) "Скрыто" else network.ssid.ifBlank { "—" }} · ${PrivacyFormatter.bssid(network.bssid, mask)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextTertiary
                         )
@@ -261,8 +267,8 @@ fun NetworkProfilesScreen(onBack: () -> Unit) {
 private fun CurrentNetworkPanel(ssid: String, bssid: String, isConnected: Boolean) {
     ContentPanel {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Surface(color = Primary.copy(alpha = 0.12f), shape = RoundedCornerShape(15.dp)) {
-                Icon(Icons.Default.Wifi, null, tint = AccentCyan, modifier = Modifier.padding(13.dp).size(23.dp))
+            Surface(color = Primary.copy(alpha = 0.12f), shape = CutCornerShape(10.dp)) {
+                Icon(Icons.Default.Wifi, null, tint = Primary, modifier = Modifier.padding(13.dp).size(23.dp))
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("ТЕКУЩЕЕ ПОДКЛЮЧЕНИЕ", style = MaterialTheme.typography.labelSmall, color = TextTertiary)
@@ -288,7 +294,7 @@ private fun ProfileRow(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = if (selected || active) Primary.copy(alpha = 0.12f) else Surface),
-        shape = RoundedCornerShape(16.dp),
+        shape = CutCornerShape(10.dp),
         border = BorderStroke(1.dp, if (selected) Primary.copy(alpha = 0.55f) else Border.copy(alpha = 0.72f))
     ) {
         Row(
@@ -297,18 +303,20 @@ private fun ProfileRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(profile.name, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                Text(if(mask) "Сохранённый профиль" else profile.name, fontWeight = FontWeight.SemiBold, color = TextPrimary)
                 Text(
-                    listOf(profile.ssid, PrivacyFormatter.bssid(profile.bssid, mask))
+                    listOf(if(mask) "Скрыто" else profile.ssid, PrivacyFormatter.bssid(profile.bssid, mask))
                         .filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Без привязки к точке доступа" },
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                     maxLines = 2
                 )
             }
-            if (active) StatusBadge("КОНТЕКСТ", StatusTone.Info)
-            if (connectionMatch == ProfileConnectionMatch.Exact) StatusBadge("ПОДКЛЮЧЕНО", StatusTone.Success)
-            if (connectionMatch == ProfileConnectionMatch.SsidOnly) StatusBadge("SSID СОВПАЛ", StatusTone.Neutral)
+            Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                if (active) StatusBadge("КОНТЕКСТ", StatusTone.Info)
+                if (connectionMatch == ProfileConnectionMatch.Exact) StatusBadge("ПОДКЛЮЧЕНО", StatusTone.Success)
+                if (connectionMatch == ProfileConnectionMatch.SsidOnly) StatusBadge("SSID СОВПАЛ", StatusTone.Neutral)
+            }
             IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "Удалить", tint = Danger) }
         }
     }
@@ -329,20 +337,20 @@ private fun ProfileDetailPanel(
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("PROFILE / DETAIL", style = MaterialTheme.typography.labelSmall, color = AccentCyan)
+                Text("PROFILE / DETAIL", style = MaterialTheme.typography.labelSmall, color = Primary)
                 Spacer(Modifier.weight(1f))
                 StatusBadge(when { connectionMatch == ProfileConnectionMatch.Exact -> "ПОДКЛЮЧЕНО"; connectionMatch == ProfileConnectionMatch.SsidOnly -> "SSID СОВПАЛ"; active -> "КОНТЕКСТ"; else -> "СОХРАНЁН" }, when { connectionMatch == ProfileConnectionMatch.Exact -> StatusTone.Success; active -> StatusTone.Info; else -> StatusTone.Neutral })
             }
-            Text(profile.name, style = MaterialTheme.typography.headlineMedium, color = TextPrimary, fontWeight = FontWeight.Bold)
+            Text(if(mask) "Сохранённый профиль" else profile.name, style = MaterialTheme.typography.headlineMedium, color = TextPrimary, fontWeight = FontWeight.Bold)
             HorizontalDivider(color = Border.copy(alpha = 0.7f))
-            ProfileValue("SSID", profile.ssid.ifBlank { "Не задан" })
+            ProfileValue("SSID", if(mask) "Скрыто" else profile.ssid.ifBlank { "Не задан" })
             ProfileValue("BSSID", PrivacyFormatter.bssid(profile.bssid, mask).ifBlank { "Не задан" }, technical = true)
             Text(
                 when (connectionMatch) { ProfileConnectionMatch.Exact -> "Профиль совпадает с текущей сетью по SSID и BSSID. Это наблюдаемое подключение, а не команда переключения Wi-Fi."; ProfileConnectionMatch.SsidOnly -> "SSID совпадает, но BSSID недоступен для точного подтверждения точки доступа."; ProfileConnectionMatch.None -> "Профиль не подтверждён текущим подключением. Выбор контекста приложения не меняет системное подключение Wi-Fi." },
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary
             )
-            Spacer(Modifier.weight(1f, fill = false))
+            Spacer(Modifier.height(4.dp))
             if (!active) {
                 Button(onClick = onActivate, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Primary)) {
                     Text("Выбрать контекст")

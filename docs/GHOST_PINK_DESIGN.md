@@ -20,3 +20,5 @@ LG-08.5C: branded Network Doctor panel, explicit stage timeline (stage progressi
 LG-08.6A: security findings moved ahead of historical drift, branded posture and severity tiles, neutral empty state, chamfered action/finding/drift cards, masked SSID/subnet and device-related evidence, stale diff suppression, adaptive width. No new audit probes. Physical rendering pending.
 
 LG-08.6B: operations hub, TCP/DNS and WoL chamfered controls, adaptive width, technical result typography, cancellation and route/privacy invalidation of utility results, positive result classification. Existing probes only; no traceroute added. Physical validation pending.
+
+LG-08.6C: settings and profile chamfered cards, adaptive width, actual installed version, accurate monitoring cadence wording, no legacy numeric security score in settings export, SSID masking in reports and profile UI, history panel styling. Physical validation pending.

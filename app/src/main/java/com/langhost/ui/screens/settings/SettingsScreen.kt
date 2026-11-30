@@ -8,6 +8,7 @@ import androidx.biometric.BiometricManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -85,7 +86,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         SettingsSection("Мониторинг") {
             SettingsSwitch(
                 "Режим наблюдения",
-                "Фоновое сканирование примерно раз в 15 минут",
+                "Периодическая проверка: Android может отложить запуск",
                 settings.watchModeEnabled
             ) { enabled ->
                 viewModel.setWatchMode(enabled)
@@ -153,13 +154,13 @@ fun SettingsScreen(onBack: () -> Unit) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = Surface),
-                shape = RoundedCornerShape(18.dp),
+                shape = CutCornerShape(10.dp),
                 border = BorderStroke(1.dp, Border.copy(alpha = 0.72f))
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Сводка локальной сети", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                     Text(
-                        "Подготовить карточку с текущими устройствами и оценкой безопасности. Приватность учитывает настройку маскирования.",
+                        "Подготовить карточку с текущими наблюдениями об устройствах. Приватность учитывает настройку маскирования.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -169,7 +170,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                                 val repo = NetworkRepository.getInstance(context)
                                 val devices = repo.devices.value
                                 val net = repo.networkInfo.value
-                                val score = SecurityAudit.analyze(devices, net.ssid, net.bssid, emptyList()).score
+                                val score: Int? = null
                                 val text = ReportShare.buildTextReport(net, devices, score, settings.maskNetworkIdentifiers)
                                 val img = ReportShare.shareImageCard(context, net, devices, score, settings.maskNetworkIdentifiers)
                                 if (img != null) {
@@ -180,6 +181,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
+                        shape=CutCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Primary)
                     ) { Text("Поделиться карточкой отчёта") }
                 }
@@ -192,12 +194,12 @@ fun SettingsScreen(onBack: () -> Unit) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = Surface),
-                shape = RoundedCornerShape(18.dp),
+                shape = CutCornerShape(10.dp),
                 border = BorderStroke(1.dp, Border.copy(alpha = 0.72f))
             ) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text("LanGhost", style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
-                    Text("Версия 0.4.0", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                    Text("Версия ${context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "—"}", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                     Text("Локальная сетевая диагностика и наблюдение.", style = MaterialTheme.typography.bodySmall, color = TextTertiary)
                 }
             }
@@ -219,7 +221,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         containerColor = Background
     ) { padding ->
         BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(padding)) {
-            val wide = maxWidth >= 840.dp
+            val wide = maxWidth >= 680.dp
             if (wide) {
                 Row(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp),
@@ -270,7 +272,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 @Composable
 private fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(title.uppercase(), style = MaterialTheme.typography.labelSmall, color = AccentCyan)
+        Text(title.uppercase(), style = MaterialTheme.typography.labelSmall, color = Primary)
         content()
     }
 }
@@ -280,7 +282,7 @@ private fun SettingsSwitch(title: String, subtitle: String, checked: Boolean, on
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = Surface),
-        shape = RoundedCornerShape(14.dp),
+        shape = CutCornerShape(10.dp),
         border = BorderStroke(1.dp, Border.copy(alpha = 0.65f))
     ) {
         Row(

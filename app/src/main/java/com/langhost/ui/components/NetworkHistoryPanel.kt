@@ -1,6 +1,8 @@
 package com.langhost.ui.components
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -27,9 +29,9 @@ fun NetworkHistoryPanel(viewModel: DashboardViewModel, lastScanTime: Long, scann
     LaunchedEffect(lastScanTime, scanning, revision, archiveRevision) {
         if (!scanning && !clearing) history = viewModel.readNetworkHistory()
     }
-    ContentPanel {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("ИСТОРИЯ СЕТИ", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+    Surface(shape=CutCornerShape(12.dp),color=Surface,border=BorderStroke(1.dp,Border)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("ИСТОРИЯ СЕТИ", style = MaterialTheme.typography.labelSmall, color = Primary)
             when (val current = history) {
                 null -> Text("Загрузка истории…", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                 else -> when (current.status) {
@@ -49,7 +51,7 @@ fun NetworkHistoryPanel(viewModel: DashboardViewModel, lastScanTime: Long, scann
                         }
                         if (baselineMessage.isNotBlank()) Text(baselineMessage, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
                         if (current.events.isNotEmpty()) {
-                            Text("СЕТЕВЫЕ СОБЫТИЯ", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                            Text("СЕТЕВЫЕ СОБЫТИЯ", style = MaterialTheme.typography.labelSmall, color = Primary)
                             current.events.take(5).forEach { event -> HistoryEventRow(event, mask) }
                         }
                         current.scans.forEach { scan ->

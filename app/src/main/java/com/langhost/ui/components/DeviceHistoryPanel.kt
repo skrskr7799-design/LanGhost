@@ -1,6 +1,8 @@
 package com.langhost.ui.components
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.unit.dp
@@ -24,9 +26,9 @@ fun DeviceHistoryPanel(device: Device, repository: NetworkRepository, mask: Bool
         history = repository.readDeviceHistory(device)
     }
     fun time(at: Long) = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(at))
-    ContentPanel {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("ИСТОРИЯ УСТРОЙСТВА", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+    Surface(shape=CutCornerShape(12.dp),color=Surface,border=BorderStroke(1.dp,Border)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("ИСТОРИЯ УСТРОЙСТВА", style = MaterialTheme.typography.labelSmall, color = Primary)
             when (val current = history) {
                 null -> Text("Загрузка…", color = TextSecondary)
                 else -> when (current.status) {
@@ -42,7 +44,7 @@ fun DeviceHistoryPanel(device: Device, repository: NetworkRepository, mask: Bool
                             if (it.serviceTypes.isNotEmpty()) Text(it.serviceTypes.joinToString(" · "), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
                         }
                         if (current.serviceChecks.isNotEmpty()) {
-                            Text("ПРОВЕРКИ TCP-ПОРТОВ", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                            Text("ПРОВЕРКИ TCP-ПОРТОВ", style = MaterialTheme.typography.labelSmall, color = Primary)
                             current.serviceChecks.take(5).forEach {
                                 Text("${time(it.at)} · ${PrivacyFormatter.ip(it.address, mask)}", color = TextPrimary, style = MaterialTheme.typography.bodySmall)
                                 Text(if (it.openPorts.isEmpty()) "Открытые порты не подтверждены" else "Открытые: ${it.openPorts.joinToString(", ")}",
