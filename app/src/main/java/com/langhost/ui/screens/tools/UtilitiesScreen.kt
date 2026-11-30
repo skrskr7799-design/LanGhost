@@ -41,7 +41,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.langhost.data.AppSettings
 import com.langhost.data.AppSettingsData
+import android.net.Network
 import com.langhost.data.DeviceProbe
+import com.langhost.data.NetworkRepository
 import com.langhost.data.PrivacyFormatter
 import com.langhost.ui.components.ContentPanel
 import com.langhost.ui.components.PageHeading
@@ -59,6 +61,7 @@ import java.net.InetAddress
 @Composable
 fun UtilitiesScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val repository = remember(context) { NetworkRepository.getInstance(context) }
     val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsState(initial = AppSettingsData())
     var host by remember { mutableStateOf("") }
     var result by remember { mutableStateOf("") }
@@ -75,12 +78,13 @@ fun UtilitiesScreen(onBack: () -> Unit) {
             result = ""
             failed = false
             try {
-                result = if (operation == "PING") {
-                    runPing(host.trim(), appSettings.maskNetworkIdentifiers)
-                } else {
-                    runDns(host.trim(), appSettings.maskNetworkIdentifiers)
+                val target = host.trim()
+                val mask = appSettings.maskNetworkIdentifiers
+                result = repository.withDiagnosticNetwork { network ->
+                    if (operation == "PING") runPing(target, mask, network)
+                    else runDns(target, mask, network)
                 }
-                failed = result.startsWith("Не удалось") || result.startsWith("Недоступен") || result.startsWith("Время ожидания")
+                failed = result.startsWith("Не удалось") || result.startsWith("Нет TCP-подключения") || result.startsWith("Время ожидания")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -128,7 +132,7 @@ fun UtilitiesScreen(onBack: () -> Unit) {
                     ResultPanel(result, loading, activeOperation, failed)
                 }
                 Text(
-                    "Ping использует TCP-проверку портов 80/443, а не ICMP. DNS Lookup показывает результаты системного разрешения имени.",
+                    "TCP-проверка портов 80/443, не ICMP. DNS и TCP используют текущий маршрут Android, включая VPN.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextTertiary
                 )
@@ -224,9 +228,9 @@ private fun ResultPanel(
     }
 }
 
-private suspend fun resolveHost(host: String): Array<InetAddress>? =
+private suspend fun resolveHost(host: String, network: Network): Array<InetAddress>? =
     withTimeoutOrNull(4_000L) {
-        runInterruptible(Dispatchers.IO) { InetAddress.getAllByName(host) }
+        runInterruptible(Dispatchers.IO) { network.getAllByName(host) }
     }
 
 private fun isValidHostInput(host: String): Boolean =
@@ -235,24 +239,24 @@ private fun isValidHostInput(host: String): Boolean =
         !host.any(Char::isWhitespace) &&
         host.none { it == '/' || it == '\\' }
 
-private suspend fun runPing(host: String, maskIdentifiers: Boolean): String {
+private suspend fun runPing(host: String, maskIdentifiers: Boolean, network: Network): String {
     if (!isValidHostInput(host)) return "Укажите корректный IP или доменное имя"
     val addresses = try {
-        resolveHost(host) ?: return "Время ожидания DNS истекло"
+        resolveHost(host, network) ?: return "Время ожидания DNS истекло"
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
         return "Не удалось определить адрес хоста"
     }
     val address = addresses.firstOrNull()?.hostAddress ?: return "DNS не вернул адресов"
-    val ms = DeviceProbe.tcpPing(address, 80) ?: DeviceProbe.tcpPing(address, 443)
-    return if (ms != null) "TCP reachable ≈ ${ms} ms · ${PrivacyFormatter.ip(address, maskIdentifiers)}" else "Недоступен (TCP 80/443)"
+    val ms = DeviceProbe.tcpPing(address, 80, network = network) ?: DeviceProbe.tcpPing(address, 443, network = network)
+    return if (ms != null) "TCP-подключение ≈ ${ms} мс · ${PrivacyFormatter.ip(address, maskIdentifiers)}" else "Нет TCP-подключения (80/443)"
 }
 
-private suspend fun runDns(host: String, maskIdentifiers: Boolean): String {
+private suspend fun runDns(host: String, maskIdentifiers: Boolean, network: Network): String {
     if (!isValidHostInput(host)) return "Укажите корректный IP или доменное имя"
     return try {
-        val all = resolveHost(host) ?: return "Время ожидания DNS истекло"
+        val all = resolveHost(host, network) ?: return "Время ожидания DNS истекло"
         if (all.isEmpty()) return "DNS не вернул адресов"
         buildString {
             appendLine("DNS: ${maskHostIfAddress(host, maskIdentifiers)}")

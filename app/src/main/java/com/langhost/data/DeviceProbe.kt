@@ -271,11 +271,12 @@ object DeviceProbe {
         return netbios to http
     }
 
-    suspend fun tcpPing(ip: String, port: Int = 80, timeoutMs: Int = 500): Long? =
+    suspend fun tcpPing(ip: String, port: Int = 80, timeoutMs: Int = 500, network: Network? = null): Long? =
         withContext(Dispatchers.IO) {
             val start = System.nanoTime()
             try {
                 Socket().use { s ->
+                    network?.bindSocket(s)
                     s.connect(InetSocketAddress(ip, port), timeoutMs)
                 }
                 (System.nanoTime() - start) / 1_000_000

@@ -43,9 +43,16 @@ Dependency/license audit, reproducible CI, signing, Android compatibility, acces
 ## Current checkpoint
 LG-01.2: capture route generation for inventory, manual ports and security TCP scans; bind TCP sockets and NetBIOS/HTTP enrichment to captured Android Network; reject old-route publication and clear transient state on route change. Mask known endpoint identifiers in device labels, topology, TXT/CSV and shared reports. Two additional regression tests. Exact-head CI 46345549499 passed. Still open: general tools, TCP history, WOL and explicit physical interface selection under VPN, nearby Wi-Fi scope, full privacy/free-text audit, persistent logical scope collisions, IP-only identity and real-device validation. Agent implementation not started.
 
-## LG-01.3 — observation history and monitoring (CI pending)
+## LG-01.3 — observation history and monitoring (CI passed: 46347111177)
 - AP-specific scope for visible BSSID, with no automatic migration from ambiguous old keys; AP roaming may split inventory until trusted grouping is implemented. Redacted BSSID/Ethernet still use weak logical scope; no persistent TCP history or new-device alert on those weak scopes.
 - TCP history keys are hashed from scope, BSSID, MAC and endpoint; IP-only or weak scope observations use temporary session history. Old IP-only history is not imported and remains subject to existing retention.
 - TCP history checks use captured route and validate the observed endpoint. Detail refresh does not silently bind to a replacement at the same IP.
 - Discovery returns an explicit completed result; watch/widget skip incomplete scans, first known AP scan establishes baseline, alerts only newly confirmed MAC-bearing devices. Batch persistence before publication preserves existing user customizations and protects authored records from automatic eviction.
 - Six regression tests added. No physical-device validation. IP-only customization semantics, explicit trusted network grouping/migration, general diagnostics and WOL, full privacy and app-lock audit remain open.
+
+## LG-01.4 — diagnostics, WoL and provisional identity (CI pending)
+- DNS and TCP utility use captured default Android Network, including VPN, with route revalidation. No silent VPN bypass. WoL binds UDP to local non-VPN network and restricts target to its directed broadcast; device-created profiles include scope; legacy/manual profiles are explicitly initiated and limited to current local subnet.
+- IP-only observations no longer restore persistent customization or cached evidence, and durable notes/favorites/watch require visible AP and MAC; old authored data is retained, not silently migrated. This is a conservative limitation on Ethernet/redacted Wi-Fi; trusted grouping and migration UI remain future work.
+- Manual and security scan attachment checks observation freshness for IP-only targets; disable concurrent customization controls during saves.
+- App starts FLAG_SECURE until lock setting loads; locked mode disallows screenshots/recents capture while active, relocks on stop, invalidates stale authentication callbacks. Device-credential fallback and lifecycle behavior need physical Android testing.
+- Five added regression tests, one updated test. Remaining: explicit trusted identity/migration, physical interface selection and real-device tests, privacy of arbitrary free text, external/browser actions and other diagnostics. Do not claim all LG-01 closed until reviewed.

@@ -20,7 +20,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.langhost.data.WakeOnLan
+import com.langhost.data.NetworkRepository
+import com.langhost.data.canPersistDeviceIdentity
 import com.langhost.data.AppSettings
 import com.langhost.data.AppSettingsData
 import com.langhost.data.PrivacyFormatter
@@ -66,6 +67,8 @@ fun DeviceDetailScreen(
 
     val state by viewModel.uiState.collectAsState()
     val device = state.device
+    val canCustomize = device?.let(::canPersistDeviceIdentity) == true
+    val repository = remember(context) { NetworkRepository.getInstance(context) }
     var wolSending by remember { mutableStateOf(false) }
 
     fun copyToClipboard(label: String, value: String) {
@@ -97,10 +100,10 @@ fun DeviceDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { viewModel.toggleFavorite() }) {
+                    IconButton(onClick = { viewModel.toggleFavorite() }, enabled = canCustomize && !state.isSaving) {
                         Icon(if (state.isFavorite) Icons.Default.Star else Icons.Default.StarBorder, "Избранное", tint = if (state.isFavorite) Secondary else TextPrimary)
                     }
-                    IconButton(onClick = { viewModel.toggleWatched() }) {
+                    IconButton(onClick = { viewModel.toggleWatched() }, enabled = canCustomize && !state.isSaving) {
                         Icon(if (state.isWatched) Icons.Default.Visibility else Icons.Default.VisibilityOff, "Наблюдение", tint = if (state.isWatched) Primary else TextPrimary)
                     }
                 },
@@ -142,7 +145,7 @@ fun DeviceDetailScreen(
                             Text(PrivacyFormatter.deviceName(device, appSettings.maskNetworkIdentifiers), style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
                             Text(device.vendor.ifBlank { typeLabel(device.deviceType) }, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
-                        IconButton(onClick = { viewModel.toggleFavorite() }) {
+                        IconButton(onClick = { viewModel.toggleFavorite() }, enabled = canCustomize && !state.isSaving) {
                             Icon(if (state.isFavorite) Icons.Default.Star else Icons.Default.StarBorder, contentDescription = "Избранное", tint = if (state.isFavorite) Secondary else TextSecondary)
                         }
                     }
@@ -239,8 +242,9 @@ fun DeviceDetailScreen(
                             onClick = {
                                 scope.launch {
                                     wolSending = true
-                                    val ok = WakeOnLan.send(device.mac)
-                                    wolSending = false
+                                    val ok = try {
+                                        repository.sendWakePacket(device.mac, expectedScope = device.networkScope, device = device)
+                                    } finally { wolSending = false }
                                     Toast.makeText(context, if (ok) "Magic packet отправлен" else "Не удалось отправить", Toast.LENGTH_SHORT).show()
                                 }
                             },
@@ -259,7 +263,7 @@ fun DeviceDetailScreen(
                         OutlinedButton(
                             onClick = {
                                 scope.launch {
-                                    WolProfiles(context).add(WolProfile(id = UUID.randomUUID().toString(), name = device.displayName, mac = device.mac))
+                                    WolProfiles(context).add(WolProfile(id = UUID.randomUUID().toString(), name = device.displayName, mac = device.mac, networkScope = device.networkScope))
                                     Toast.makeText(context, "Профиль WoL сохранён", Toast.LENGTH_SHORT).show()
                                 }
                             },
@@ -308,17 +312,18 @@ fun DeviceDetailScreen(
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Surface), shape = LanGhostShapes.card) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Персонализация", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                    if (!canCustomize) Text("Для постоянных заметок и избранного требуется MAC и идентифицированная точка доступа. Старые записи не удалены.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     OutlinedTextField(
-                        value = state.nickname, onValueChange = { viewModel.updateNickname(it) },
+                        enabled = canCustomize && !state.isSaving, value = state.nickname, onValueChange = { viewModel.updateNickname(it) },
                         label = { Text("Кличка") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Primary, unfocusedBorderColor = Border, focusedLabelColor = Primary, cursorColor = Primary)
                     )
                     OutlinedTextField(
-                        value = state.notes, onValueChange = { viewModel.updateNotes(it) },
+                        enabled = canCustomize && !state.isSaving, value = state.notes, onValueChange = { viewModel.updateNotes(it) },
                         label = { Text("Заметки") }, modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp),
                         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Primary, unfocusedBorderColor = Border, focusedLabelColor = Primary, cursorColor = Primary)
                     )
-                    Button(onClick = { viewModel.saveCustomization() }, enabled = !state.isSaving, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Primary)) {
+                    Button(onClick = { viewModel.saveCustomization() }, enabled = canCustomize && !state.isSaving, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Primary)) {
                         Text(if (state.isSaving) "Сохранение..." else "Сохранить")
                     }
                 }

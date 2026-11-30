@@ -1,5 +1,6 @@
 package com.langhost.ui
 
+import android.view.WindowManager
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.layout.*
@@ -24,7 +25,9 @@ fun LockGate(content: @Composable () -> Unit) {
     // Null means the persisted setting has not loaded yet. Never render protected
     // content using a permissive default while DataStore is still being read.
     val enabled by settings.biometricEnabled.collectAsState(initial = null as Boolean?)
-    var unlocked by remember { mutableStateOf(false) }
+    var unlocked by remember(enabled) { mutableStateOf(false) }
+    var authEpoch by remember { mutableStateOf(0L) }
+    var authenticating by remember(enabled) { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
     val authenticators = BiometricManager.Authenticators.BIOMETRIC_WEAK or
         BiometricManager.Authenticators.DEVICE_CREDENTIAL
@@ -41,6 +44,10 @@ fun LockGate(content: @Composable () -> Unit) {
     }
 
     val activity = context as? FragmentActivity
+    SideEffect {
+        if (enabled == false) activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
     DisposableEffect(activity, enabled) {
         if (activity == null || enabled != true) {
             onDispose { }
@@ -48,6 +55,8 @@ fun LockGate(content: @Composable () -> Unit) {
             val observer = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_STOP) {
                     unlocked = false
+                    authEpoch++
+                    authenticating = false
                     authError = null
                 }
             }
@@ -90,17 +99,23 @@ fun LockGate(content: @Composable () -> Unit) {
                         authError = "Биометрия или PIN устройства сейчас недоступны. Проверьте настройки блокировки устройства."
                         return@Button
                     }
+                    val attempt = ++authEpoch
+                    authenticating = true
                     try {
                         val prompt = BiometricPrompt(
                             activity,
                             ContextCompat.getMainExecutor(context),
                             object : BiometricPrompt.AuthenticationCallback() {
                                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                                    if (attempt != authEpoch || !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+                                    authenticating = false
                                     authError = null
                                     unlocked = true
                                 }
 
                                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                                    if (attempt != authEpoch) return
+                                    authenticating = false
                                     authError = "Проверка не выполнена. Попробуйте ещё раз."
                                 }
                             }
@@ -112,9 +127,11 @@ fun LockGate(content: @Composable () -> Unit) {
                             .build()
                         prompt.authenticate(info)
                     } catch (_: Exception) {
+                        authenticating = false
                         authError = "Не удалось запустить системную проверку. Приложение остаётся заблокированным."
                     }
                 },
+                enabled = !authenticating,
                 colors = ButtonDefaults.buttonColors(containerColor = Primary)
             ) {
                 Text("Разблокировать")

@@ -30,4 +30,11 @@ class ObservationPolicyTest {
         assertEquals(listOf(other), newConfirmedDevices("home", device.networkBssid, setOf(device.stableId), confirmed))
         assertTrue(newConfirmedDevices("home", "—", setOf(device.stableId), confirmed).isEmpty())
     }
+
+    @Test fun persistentCustomizationRequiresIdentifiedNetworkAndMac() {
+        assertTrue(canPersistDeviceIdentity(device))
+        assertFalse(canPersistDeviceIdentity(device.copy(mac = "")))
+        assertFalse(canPersistDeviceIdentity(device.copy(networkBssid = "—")))
+        assertFalse(canPersistDeviceIdentity(device.copy(networkScope = "unknown")))
+    }
 }

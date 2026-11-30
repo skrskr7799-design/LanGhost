@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.langhost.data.DeviceCustomization
 import com.langhost.data.NetworkRepository
 import com.langhost.data.sameObservedEndpoint
+import com.langhost.data.canPersistDeviceIdentity
 import com.langhost.data.model.Device
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -104,16 +105,19 @@ class DeviceDetailViewModel(
     }
 
     fun toggleFavorite() {
+        if (_uiState.value.isSaving || _uiState.value.device?.let(::canPersistDeviceIdentity) != true) return
         _uiState.update { it.copy(isFavorite = !it.isFavorite) }
         saveCustomization()
     }
 
     fun toggleWatched() {
+        if (_uiState.value.isSaving || _uiState.value.device?.let(::canPersistDeviceIdentity) != true) return
         _uiState.update { it.copy(isWatched = !it.isWatched) }
         saveCustomization()
     }
 
     fun saveCustomization() {
+        if (_uiState.value.isSaving || _uiState.value.device?.let(::canPersistDeviceIdentity) != true) return
         viewModelScope.launch {
             val device = _uiState.value.device ?: return@launch
             _uiState.update { it.copy(isSaving = true, saveError = null) }

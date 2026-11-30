@@ -285,8 +285,7 @@ class NetworkRepository(context: Context) {
             val networkScope = networkScope(networkInfo) ?: return@withContext null
             // An old SSID/subnet key cannot establish that it belongs to this AP.
             // Preserve old records, but do not silently attach them to a new AP scope.
-            val legacyNetworkScope = if (NetworkIdentity.knownBssid(bssid) != null) networkScope
-                else NetworkIdentity.legacyScopeId(networkInfo.ssid, gateway, localIp, networkInfo.netmask)
+            val legacyNetworkScope = networkScope // No automatic migration from ambiguous identities.
             val knownBefore = devicePreferences.getKnownIds()
             // Keep ARP parsing and interface selection in the Android repository;
             // discovery orchestration itself is platform-independent and independently tested.
@@ -357,7 +356,8 @@ class NetworkRepository(context: Context) {
                     existingByStableId = devicesCache[
                         if (mac.isNotBlank()) "${mac.uppercase()}@${networkScope}" else "ip:${networkScope}:$ip"
                     ],
-                    now = now
+                    now = now,
+                    allowPersistentIdentity = NetworkIdentity.knownBssid(bssid) != null
                 )
             }
 
@@ -372,7 +372,7 @@ class NetworkRepository(context: Context) {
             // Persist a completed observation batch in one transaction; do not rewrite
             // existing user customizations using a snapshot taken before a user edit.
             val confirmed = onlineDevices.filter { it.lastConfirmedOnline == now }
-            val knownDevices = confirmed.filter { it.mac.isNotBlank() && !it.isLocalDevice && !it.isGateway }
+            val knownDevices = confirmed.filter { canPersistDeviceIdentity(it) && !it.isLocalDevice && !it.isGateway }
             devicePreferences.saveKnownIds(knownDevices.map { it.stableId }, onlineDevices)
             refreshNetworkInfo()
             var published = emptyList<Device>()
@@ -380,7 +380,7 @@ class NetworkRepository(context: Context) {
                 val currentById = _devices.value.associateBy { it.stableId }
                 published = result.map { snapshot ->
                     val current = currentById[snapshot.stableId]
-                    if (current != null && current.mac.isNotBlank()) snapshot.copy(
+                    if (current != null && canPersistDeviceIdentity(current)) snapshot.copy(
                         nickname = current.nickname, notes = current.notes,
                         isFavorite = current.isFavorite, isWatched = current.isWatched
                     ) else snapshot
@@ -481,7 +481,7 @@ class NetworkRepository(context: Context) {
                 _devices.update { current ->
                     current.map { device ->
                         val scannedDevice = scannedById[device.stableId]
-                        if (scannedDevice != null && device.hasSameEndpointAs(scannedDevice)) {
+                        if (scannedDevice != null && sameObservedEndpoint(device, scannedDevice)) {
                             device.copy(
                                 auditedPorts = scannedDevice.auditedPorts,
                                 auditedPortResults = scannedDevice.auditedPortResults
@@ -513,28 +513,27 @@ class NetworkRepository(context: Context) {
         val expectedScope = currentNetworkScope() ?: return@withContext null
         if (device.networkScope != expectedScope) return@withContext null
         val currentDevice = _devices.value.firstOrNull {
-            it.hasSameEndpointAs(device)
+            sameObservedEndpoint(it, device)
         } ?: return@withContext null
 
         requireScanNetwork()
         val ports = probeEngine.scanPorts(currentDevice.ip, COMMON_PORTS, expectedScope)
         ensureCurrentNetworkScope(expectedScope)
-        val updated = updateDevicePorts(currentDevice.stableId, expectedScope, currentDevice.ip, ports)
+        val updated = updateDevicePorts(currentDevice, ports)
             ?: return@withContext null
         ports
     }
 
     private suspend fun updateDevicePorts(
-        stableId: String,
-        expectedScope: String,
-        expectedIp: String,
+        expected: Device,
         ports: List<Int>
     ): Device? {
+        val expectedScope = expected.networkScope
         ensureCurrentNetworkScope(expectedScope)
         var updated: Device? = null
         val committed = commitIfCurrentNetwork(expectedScope) {
             val current = _devices.value.firstOrNull {
-                it.stableId == stableId && it.networkScope == expectedScope && it.ip == expectedIp
+                sameObservedEndpoint(it, expected)
             } ?: return@commitIfCurrentNetwork
             val next = current.withUpdatedPorts(ports)
             devicesCache[next.stableId] = next
@@ -553,7 +552,7 @@ class NetworkRepository(context: Context) {
         val (nb, http) = DeviceProbe.enrichHostnamesAndFingerprint(device.ip, device.openPorts, requireScanNetwork())
         ensureCurrentNetworkScope(device.networkScope)
         commitIfCurrentNetwork(device.networkScope) {
-            val current = _devices.value.firstOrNull { device.hasSameEndpointAs(it) } ?: return@commitIfCurrentNetwork
+            val current = _devices.value.firstOrNull { sameObservedEndpoint(it, device) } ?: return@commitIfCurrentNetwork
             val hostname = current.hostname.ifBlank { nb }
             val fingerprint = http.ifBlank { current.httpFingerprint }
             val classification = com.langhost.data.model.DeviceTypeClassifier.classify(
@@ -570,14 +569,14 @@ class NetworkRepository(context: Context) {
             devicesCache[updated.stableId] = updated
             _devices.update { list ->
                 list.map {
-                    if (device.hasSameEndpointAs(it)) updated else it
+                    if (sameObservedEndpoint(it, device)) updated else it
                 }
             }
         }
     }
 
     suspend fun updateDeviceCustomization(stableId: String, customization: DeviceCustomization) {
-        if (stableId.isBlank()) return
+        require(stableId.isNotBlank() && !stableId.startsWith("ip:")) { "Provisional identity" }
 
         refreshNetworkInfo()
         val expectedScope = currentNetworkScope()
@@ -587,8 +586,8 @@ class NetworkRepository(context: Context) {
 
         // Persist by stable identity even if the detail screen became stale, but never apply
         // that old screen's edits to a different device that now owns the same IP address.
+        check(target != null && expectedScope != null && canPersistDeviceIdentity(target)) { "Device identity not confirmed" }
         devicePreferences.saveCustomization(stableId, customization)
-        if (target == null || expectedScope == null) return
 
         refreshNetworkInfo()
         commitIfCurrentNetwork(expectedScope) {
@@ -611,6 +610,39 @@ class NetworkRepository(context: Context) {
         val scope = currentNetworkScope() ?: return null
         return _devices.value.firstOrNull { it.ip == ip && it.networkScope == scope }
     }
+
+    /** General diagnostics follow the captured default route (including a VPN).
+     * A route change invalidates the result; never silently select a physical interface.
+     */
+    internal suspend fun <T> withDiagnosticNetwork(block: suspend (Network) -> T): T =
+        withContext(Dispatchers.IO + captureScanRoute()) {
+            val network = requireScanNetwork()
+            val result = block(network)
+            refreshNetworkInfo()
+            requireScanNetwork()
+            result
+        }
+
+    suspend fun sendWakePacket(mac: String, broadcast: String = "255.255.255.255", port: Int = 9,
+                               expectedScope: String? = null, device: Device? = null): Boolean =
+        withContext(Dispatchers.IO + captureScanRoute()) {
+            try {
+                val network = requireScanNetwork()
+                val info = _networkInfo.value
+                val scope = currentNetworkScope() ?: return@withContext false
+                if (expectedScope != null && expectedScope != scope) return@withContext false
+                if (device != null && _devices.value.none { sameObservedEndpoint(it, device) }) return@withContext false
+                val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return@withContext false
+                if (capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) return@withContext false
+                val target = localWakeBroadcast(info.ipAddress, info.netmask, broadcast) ?: return@withContext false
+                ensureCurrentNetworkScope(scope)
+                WakeOnLan.send(mac, target, port, network)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+        }
 
     /** A history check is bound to the same route and observed endpoint as its detail screen. */
     suspend fun probeDeviceTcp(device: Device): Long? = withContext(Dispatchers.IO + captureScanRoute()) {

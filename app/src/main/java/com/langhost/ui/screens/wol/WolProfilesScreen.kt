@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.langhost.data.AppSettings
 import com.langhost.data.AppSettingsData
 import com.langhost.data.PrivacyFormatter
-import com.langhost.data.WakeOnLan
+import com.langhost.data.NetworkRepository
 import com.langhost.data.WolProfile
 import com.langhost.data.WolProfiles
 import com.langhost.ui.components.ContentPanel
@@ -38,6 +38,7 @@ import java.util.UUID
 fun WolProfilesScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val store = remember { WolProfiles(context) }
+    val repository = remember(context) { NetworkRepository.getInstance(context) }
     val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }
         .collectAsState(initial = AppSettingsData())
     val profiles by store.profilesFlow.collectAsState(initial = emptyList())
@@ -52,10 +53,10 @@ fun WolProfilesScreen(onBack: () -> Unit) {
 
     fun wake(profile: WolProfile) {
         scope.launch {
-            val ok = WakeOnLan.send(profile.mac, profile.broadcastIp, profile.port)
+            val ok = repository.sendWakePacket(profile.mac, profile.broadcastIp, profile.port, profile.networkScope)
             Toast.makeText(
                 context,
-                if (ok) "Пакет отправлен: ${profile.name}" else "Ошибка отправки",
+                if (ok) "Пакет отправлен: ${profile.name}" else "Пакет не отправлен: проверьте локальную сеть, broadcast и VPN",
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -318,7 +319,7 @@ private fun WolDetailPanel(
             WolValue("BROADCAST", PrivacyFormatter.ip(profile.broadcastIp, mask))
             WolValue("UDP PORT", profile.port.toString())
             Text(
-                "LanGhost отправит Magic Packet на указанный broadcast-адрес. Успешная отправка пакета не гарантирует, что устройство включилось.",
+                "Пакет отправляется только в текущую локальную IPv4-сеть, без обхода VPN. Успешная отправка не гарантирует включение устройства.",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary
             )

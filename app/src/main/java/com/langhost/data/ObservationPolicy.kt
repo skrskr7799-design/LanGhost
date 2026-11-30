@@ -14,6 +14,11 @@ internal fun sameObservedEndpoint(current: Device, expected: Device): Boolean =
     current.hasSameEndpointAs(expected) &&
         (current.mac.isNotBlank() || current.lastSeen == expected.lastSeen)
 
+/** A MAC without a visible AP identity is not enough for durable cross-session personalization. */
+internal fun canPersistDeviceIdentity(device: Device): Boolean =
+    device.mac.isNotBlank() && device.networkScope.isNotBlank() && device.networkScope != "unknown" &&
+        NetworkIdentity.knownBssid(device.networkBssid) != null
+
 /** Only durable, AP-scoped endpoints may accumulate history across sessions. */
 internal fun endpointHistoryId(device: Device): String? {
     val bssid = NetworkIdentity.knownBssid(device.networkBssid) ?: return null

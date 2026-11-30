@@ -139,7 +139,7 @@ class DeviceEnrichmentEngineTest {
     }
 
     @Test
-    fun migratesOnlyThePreviousNetworkScopedCustomizationKey() = runBlocking {
+    fun neverMigratesCustomizationByIpOnly() = runBlocking {
         var requestedId = ""
         var requestedLegacyIds = emptyList<String>()
         val engine = DeviceEnrichmentEngine(
@@ -165,9 +165,9 @@ class DeviceEnrichmentEngineTest {
             now = 100L
         )
 
-        assertEquals("ip:new-scope:10.0.0.8", requestedId)
-        assertEquals(listOf("ip:old-scope:10.0.0.8"), requestedLegacyIds)
-        assertEquals("legacy scoped name", result.nickname)
+        assertEquals("", requestedId)
+        assertTrue(requestedLegacyIds.isEmpty())
+        assertEquals("", result.nickname)
     }
     @Test
     fun resolvedDnsSdServiceIsRecordedAsSeparatePositiveEvidence() = runBlocking {
@@ -366,5 +366,29 @@ class DeviceEnrichmentEngineTest {
         assertTrue(fresh.openPorts.isEmpty())
         assertTrue(fresh.auditedPorts.isEmpty())
         assertEquals("", fresh.httpFingerprint)
+    }
+
+    @Test
+    fun provisionalObservationDoesNotReuseCachedEndpointEvidence() = runBlocking {
+        val old = Device(ip = "10.0.0.8", networkScope = "scope", hostname = "old",
+            nickname = "private", notes = "note", openPorts = listOf(22), lastConfirmedOnline = 100)
+        val engine = DeviceEnrichmentEngine({ _, _ -> error("must not load IP-only customization") }, { "" }, { "" })
+        val fresh = engine.enrich(ip = old.ip, mac = "", bssid = "", networkScope = "scope",
+            legacyNetworkScope = "scope", localIp = "10.0.0.2", gateway = "10.0.0.1",
+            existing = old, existingByStableId = old, now = 200)
+        assertEquals("", fresh.nickname)
+        assertEquals("", fresh.hostname)
+        assertTrue(fresh.openPorts.isEmpty())
+        assertEquals(0L, fresh.lastConfirmedOnline)
+    }
+
+    @Test
+    fun weakNetworkIdentityDoesNotLoadDurableCustomization() = runBlocking {
+        val engine = DeviceEnrichmentEngine({ _, _ -> error("weak network") }, { "" }, { "" })
+        val fresh = engine.enrich(ip = "10.0.0.8", mac = "00:11:22:33:44:55", bssid = "",
+            networkScope = "scope", legacyNetworkScope = "scope", localIp = "10.0.0.2", gateway = "10.0.0.1",
+            existing = null, existingByStableId = null, now = 200, allowPersistentIdentity = false)
+        assertEquals("", fresh.nickname)
+        assertFalse(fresh.isFavorite)
     }
 }

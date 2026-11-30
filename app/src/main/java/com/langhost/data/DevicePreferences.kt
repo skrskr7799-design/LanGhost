@@ -106,7 +106,7 @@ class DevicePreferences(private val context: Context) {
                 .filterNot { name -> hasUserCustomization(parseCustomization(prefs[stringPreferencesKey(name)].orEmpty())) }
                 .forEach { prefs.remove(stringPreferencesKey(it)) }
 
-            observed.filter { it.mac.isNotBlank() && it.stableId in retained }.forEach { device ->
+            observed.filter { canPersistDeviceIdentity(it) && it.stableId in retained }.forEach { device ->
                 val record = key(device.stableId)
                 if (prefs[record] == null) {
                     prefs[record] = JSONObject().apply {

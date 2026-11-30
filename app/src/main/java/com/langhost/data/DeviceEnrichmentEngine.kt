@@ -30,7 +30,8 @@ internal class DeviceEnrichmentEngine(
         replaceProtocolEvidence: Boolean = false,
         existing: Device?,
         existingByStableId: Device?,
-        now: Long
+        now: Long,
+        allowPersistentIdentity: Boolean = true
     ): Device {
         val macFinal = mac
         val randomMac = Device.isRandomMacAddress(macFinal)
@@ -49,10 +50,11 @@ internal class DeviceEnrichmentEngine(
         } else {
             emptyList()
         }
-        val saved = loadCustomization(stableId, legacyIds)
+        val durable = macFinal.isNotBlank() && allowPersistentIdentity
+        val saved = if (durable) loadCustomization(stableId, legacyIds) else DeviceCustomization()
         // IP equality alone does not establish physical identity.
         val previous = listOfNotNull(existingByStableId, existing)
-            .firstOrNull { it.networkScope == networkScope && it.stableId == stableId }
+            .firstOrNull { macFinal.isNotBlank() && it.networkScope == networkScope && it.stableId == stableId }
         // Endpoint-specific evidence cannot follow a device to a different address.
         val previousEndpoint = previous?.takeIf { it.ip == ip }
         val evidence = when {
@@ -101,10 +103,10 @@ internal class DeviceEnrichmentEngine(
             openPorts = ports,
             portsScannedAt = previousEndpoint?.portsScannedAt ?: 0L,
             osGuess = previousEndpoint?.osGuess ?: Device.guessOs(ports, vendor, hostname),
-            nickname = saved.nickname.ifBlank { previous?.nickname.orEmpty() },
-            notes = saved.notes.ifBlank { previous?.notes.orEmpty() },
-            isFavorite = saved.isFavorite || (previous?.isFavorite == true),
-            isWatched = saved.isWatched || (previous?.isWatched == true),
+            nickname = if (durable) saved.nickname else "",
+            notes = if (durable) saved.notes else "",
+            isFavorite = durable && saved.isFavorite,
+            isWatched = durable && saved.isWatched,
             networkBssid = bssid,
             networkScope = networkScope,
             deviceType = classification.type,
