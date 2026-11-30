@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.net.Inet6Address
 import java.util.concurrent.TimeUnit
 
 /**
@@ -99,6 +100,30 @@ internal class NetworkProbeEngine(
             timedOut.get() -> HostProbeOutcome.NO_RESPONSE
             else -> HostProbeOutcome.UNAVAILABLE
         }
+    }
+
+    /** Limited IPv6 reachability verification; no port inventory or brute force. */
+    suspend fun probeIpv6Target(address: Inet6Address, expectedScope: String): HostProbeOutcome = withContext(Dispatchers.IO) {
+        var timeout = false
+        for (port in intArrayOf(443, 80, 22)) {
+            val outcome = discoveryProbeSemaphore.withPermit {
+                currentCoroutineContext().ensureActive()
+                ensureCurrentNetworkScope(expectedScope)
+                try {
+                    createSocket().use { it.connect(InetSocketAddress(address, port), 300) }
+                    HostProbeOutcome.RESPONDED
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: SocketTimeoutException) {
+                    HostProbeOutcome.NO_RESPONSE
+                } catch (error: ConnectException) {
+                    if (isConnectionRefused(error)) HostProbeOutcome.RESPONDED else HostProbeOutcome.UNAVAILABLE
+                } catch (_: Exception) { HostProbeOutcome.UNAVAILABLE }
+            }
+            if (outcome == HostProbeOutcome.RESPONDED) return@withContext outcome
+            if (outcome == HostProbeOutcome.NO_RESPONSE) timeout = true
+        }
+        if (timeout) HostProbeOutcome.NO_RESPONSE else HostProbeOutcome.UNAVAILABLE
     }
 
     suspend fun scanPorts(

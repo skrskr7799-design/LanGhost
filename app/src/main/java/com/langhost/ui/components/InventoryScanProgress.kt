@@ -17,6 +17,7 @@ fun InventoryScanProgress(progress: ScanProgress, onCancel: () -> Unit) {
         ScanStage.TCP_FIRST_PASS -> "TCP · первый проход"
         ScanStage.TCP_RETRY -> "TCP · повторные проверки"
         ScanStage.SUPPLEMENTAL -> "ARP, DNS-SD, SSDP и доступность"
+        ScanStage.IPV6_VERIFY -> "IPv6 · проверка обнаруженных адресов"
         ScanStage.ENRICHING -> "Обработка устройств"
         ScanStage.FINALIZING -> "Сохранение результатов"
         ScanStage.CANCELLING -> "Остановка сканирования"

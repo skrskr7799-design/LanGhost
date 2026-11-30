@@ -61,4 +61,36 @@ class Ipv6DiscoveryPolicyTest {
         assertEquals("••••:••••", PrivacyFormatter.ip("::ffff:192.168.1.1", true))
         assertEquals("fe80::1%wlan0", PrivacyFormatter.ip("fe80::1%wlan0", false))
     }
+
+    @Test fun verificationIsBoundedAndDoesNotInventTargets() = runBlocking {
+        val endpoints = (1..70).map { com.langhost.data.model.Ipv6EndpointObservation("fd12::${it.toString(16)}") }
+        val summary = com.langhost.data.model.Ipv6DiscoverySummary(endpoints, DiscoverySourceStatus.RESPONDED)
+        val visited = mutableSetOf<String>()
+        val checked = verifyIpv6Observations(summary, maxTargets = 100, maxConcurrency = 1) {
+            visited.add(it)
+            HostProbeOutcome.RESPONDED
+        }
+        assertEquals(64, visited.size)
+        assertEquals(64, checked.advertisedEndpoints.count { it.tcpCheck == com.langhost.data.model.Ipv6TcpCheck.RESPONDED })
+        assertEquals(6, checked.advertisedEndpoints.count { it.tcpCheck == com.langhost.data.model.Ipv6TcpCheck.NOT_RUN })
+        assertEquals(endpoints.map { it.address }, checked.advertisedEndpoints.map { it.address })
+    }
+
+    @Test fun linkLocalRequiresExactScopeAndValidInterfaceIndex() {
+        assertNull(scopedIpv6Target("fe80::5", "wlan0", 3))
+        assertNull(scopedIpv6Target("fe80::5%eth0", "wlan0", 3))
+        assertNull(scopedIpv6Target("fe80::5%wlan0", "wlan0", -1))
+        assertEquals(3, scopedIpv6Target("fe80::5%wlan0", "wlan0", 3)?.scopeId)
+        assertNotNull(scopedIpv6Target("fd12::5", "wlan0", 3))
+        assertNull(scopedIpv6Target("example.org", "wlan0", 3))
+    }
+
+    @Test fun verificationPreservesTimeoutAndUnavailableWithoutMarkingOffline() = runBlocking {
+        val endpoints = listOf("fd12::5", "fd12::6").map { com.langhost.data.model.Ipv6EndpointObservation(it) }
+        val result = verifyIpv6Observations(com.langhost.data.model.Ipv6DiscoverySummary(endpoints)) {
+            if (it.endsWith("5")) HostProbeOutcome.NO_RESPONSE else HostProbeOutcome.UNAVAILABLE
+        }
+        assertEquals(com.langhost.data.model.Ipv6TcpCheck.NO_RESPONSE, result.advertisedEndpoints[0].tcpCheck)
+        assertEquals(com.langhost.data.model.Ipv6TcpCheck.UNAVAILABLE, result.advertisedEndpoints[1].tcpCheck)
+    }
 }

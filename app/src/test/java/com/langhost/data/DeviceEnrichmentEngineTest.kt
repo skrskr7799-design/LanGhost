@@ -409,4 +409,19 @@ class DeviceEnrichmentEngineTest {
         assertFalse(fresh.isFavorite)
         assertFalse(fresh.isWatched)
     }
+
+    @Test fun currentProtocolEvidenceDrivesClassificationAndStaleEvidenceDoesNot() = runBlocking {
+        val engine = DeviceEnrichmentEngine({ _, _ -> DeviceCustomization() }, { "" }, { "" })
+        val evidence = com.langhost.data.model.ProtocolEvidence(
+            com.langhost.data.model.ProtocolEvidenceSource.DNS_SD, serviceType = "_ipp._tcp.")
+        val first = engine.enrich(ip = "10.0.0.5", mac = "00:11:22:33:44:55", bssid = "00:11:22:33:44:66",
+            networkScope = "scope", legacyNetworkScope = "scope", localIp = "10.0.0.2", gateway = "10.0.0.1",
+            protocolEvidence = listOf(evidence), replaceProtocolEvidence = true, existing = null, existingByStableId = null, now = 100)
+        assertEquals(com.langhost.data.model.DeviceType.PRINTER, first.deviceType)
+        val second = engine.enrich(ip = first.ip, mac = first.mac, bssid = first.networkBssid,
+            networkScope = "scope", legacyNetworkScope = "scope", localIp = "10.0.0.2", gateway = "10.0.0.1",
+            replaceProtocolEvidence = true, existing = first, existingByStableId = first, now = 200)
+        assertEquals(com.langhost.data.model.DeviceType.UNKNOWN, second.deviceType)
+        assertTrue(second.protocolEvidence.isEmpty())
+    }
 }

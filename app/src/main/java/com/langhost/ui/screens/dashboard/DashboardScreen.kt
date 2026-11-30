@@ -706,8 +706,16 @@ private fun Ipv6NetworkPanel(
                 HorizontalDivider(color = Border.copy(alpha = 0.55f))
                 Text("IPv6: ${observations.advertisedEndpoints.size} адресов из DNS-SD", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
                 Text(discoverySourceStatusLabel(observations.status), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                val confirmed = observations.advertisedEndpoints.count { it.tcpCheck == com.langhost.data.model.Ipv6TcpCheck.RESPONDED }
+                Text("TCP-ответ: $confirmed · проверка только известных адресов", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                 observations.advertisedEndpoints.take(12).forEach {
-                    Text(PrivacyFormatter.ip(it.address, mask), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    val status = when (it.tcpCheck) {
+                        com.langhost.data.model.Ipv6TcpCheck.NOT_RUN -> "Не проверялся"
+                        com.langhost.data.model.Ipv6TcpCheck.RESPONDED -> "Ответ TCP"
+                        com.langhost.data.model.Ipv6TcpCheck.NO_RESPONSE -> "Нет ответа"
+                        com.langhost.data.model.Ipv6TcpCheck.UNAVAILABLE -> "Недоступна проверка"
+                    }
+                    Text("${PrivacyFormatter.ip(it.address, mask)} · $status", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                 }
                 if (observations.advertisedEndpoints.size > 12) Text("Показаны первые 12 адресов", style = MaterialTheme.typography.bodySmall, color = TextTertiary)
                 Text("Наблюдения адресов, не количество устройств. Перебор IPv6 не выполняется; результаты не объединяются с IPv4 автоматически.", style = MaterialTheme.typography.bodySmall, color = TextTertiary)

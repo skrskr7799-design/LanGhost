@@ -343,7 +343,29 @@ class NetworkRepository(context: Context) {
             val arpDevices = discovery.arpAddresses
             val allIps = discovery.ips
             val now = System.currentTimeMillis()
+            val verifiedIpv6 = verifyIpv6Observations(
+                summary = discovery.coverage.ipv6,
+                beforeBatch = { ensureCurrentNetworkScope(networkScope) },
+                onProgress = { done, total -> scanSession.update(owner, ScanStage.IPV6_VERIFY, done, total) },
+                probe = { raw ->
+                    ensureCurrentNetworkScope(networkScope)
+                    val route = requireScanNetwork()
+                    val link = connectivityManager.getLinkProperties(route)
+                    val iface = link?.interfaceName.orEmpty()
+                    val index = runCatching { java.net.NetworkInterface.getByName(iface)?.index ?: -1 }.getOrDefault(-1)
+                    val address = scopedIpv6Target(raw, iface, index)
+                    // A matching advertised prefix alone does not establish an on-link route.
+                    val onLink = address != null && iface == networkInfo.interfaceName && link?.routes?.any { candidate ->
+                        candidate.destination.prefixLength > 0 && candidate.destination.contains(address) &&
+                            (candidate.gateway == null || candidate.gateway?.isAnyLocalAddress == true) &&
+                            (candidate.`interface` == iface || candidate.`interface` == null)
+                    } == true
+                    if (address != null && onLink) probeEngine.probeIpv6Target(address, networkScope)
+                    else HostProbeOutcome.UNAVAILABLE
+                }
+            )
             val completedCoverage = discovery.coverage.copy(
+                ipv6 = verifiedIpv6,
                 scannedAt = now,
                 arpAvailable = arpReadable.get(),
                 arpStatus = if (networkInfo.hasIpv4) arpSourceStatus(arpReadable.get(), discovery.arpAddresses)
@@ -604,7 +626,7 @@ class NetworkRepository(context: Context) {
             val hostname = current.hostname.ifBlank { nb }
             val fingerprint = http.ifBlank { current.httpFingerprint }
             val classification = com.langhost.data.model.DeviceTypeClassifier.classify(
-                hostname, current.vendor, current.openPorts, current.isGateway, fingerprint
+                hostname, current.vendor, current.openPorts, current.isGateway, fingerprint, current.protocolEvidence
             )
             val updated = current.copy(
                 hostname = hostname,

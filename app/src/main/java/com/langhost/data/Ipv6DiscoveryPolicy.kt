@@ -65,3 +65,42 @@ internal fun collectIpv6Observations(
     }
     return Ipv6DiscoverySummary(endpoints.values.toList(), status)
 }
+
+/** Only explicitly observed, already scoped endpoints are eligible; never enumerate a prefix. */
+internal suspend fun verifyIpv6Observations(
+    summary: Ipv6DiscoverySummary,
+    maxTargets: Int = 64,
+    maxConcurrency: Int = 8,
+    beforeBatch: suspend () -> Unit = {},
+    onProgress: (Int, Int) -> Unit = { _, _ -> },
+    probe: suspend (String) -> HostProbeOutcome
+): Ipv6DiscoverySummary {
+    require(maxTargets >= 0)
+    require(maxConcurrency > 0)
+    val targets = summary.advertisedEndpoints.take(maxTargets.coerceAtMost(64))
+    onProgress(0, targets.size)
+    val checked = HostDiscovery.mapBounded(targets, maxConcurrency.coerceAtMost(8), beforeBatch, onProgress) { endpoint ->
+        val outcome = try { probe(endpoint.address) }
+        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { HostProbeOutcome.UNAVAILABLE }
+        endpoint.copy(tcpCheck = when (outcome) {
+            HostProbeOutcome.RESPONDED -> com.langhost.data.model.Ipv6TcpCheck.RESPONDED
+            HostProbeOutcome.NO_RESPONSE -> com.langhost.data.model.Ipv6TcpCheck.NO_RESPONSE
+            else -> com.langhost.data.model.Ipv6TcpCheck.UNAVAILABLE
+        })
+    }
+    val byAddress = checked.associateBy { it.address }
+    return summary.copy(advertisedEndpoints = summary.advertisedEndpoints.map { byAddress[it.address] ?: it })
+}
+
+/** Resolve only a numeric IPv6 observation on the captured local interface. */
+internal fun scopedIpv6Target(value: String, interfaceName: String, interfaceIndex: Int): Inet6Address? {
+    val address = parseIpv6Literal(value) ?: return null
+    val zone = value.substringAfter('%', "")
+    if (interfaceName.isBlank() || interfaceIndex <= 0) return null
+    if (address.isLinkLocalAddress) {
+        if (zone != interfaceName) return null
+        return Inet6Address.getByAddress(null, address.address, interfaceIndex)
+    }
+    return address.takeIf { zone.isEmpty() }
+}

@@ -56,4 +56,43 @@ class DeviceTypeClassifierTest {
         assertEquals(DeviceType.NAS, nas.type)
         assertEquals(DeviceType.CAMERA, camera.type)
     }
+
+    @Test fun dnsSdPrintIdentifiesPrinterWithoutOpenPortInventory() {
+        val evidence = ProtocolEvidence(ProtocolEvidenceSource.DNS_SD, serviceType = "_ipp._tcp.local.")
+        val result = DeviceTypeClassifier.classify("", "", emptyList(), false, protocolEvidence = listOf(evidence))
+        assertEquals(DeviceType.PRINTER, result.type)
+        assertTrue(result.signals.contains("dns-sd:print"))
+        assertTrue(result.confidence <= 72)
+    }
+
+    @Test fun genericFilesAndRepeatedAirplayAreNotEnoughToClassify() {
+        val evidence = List(30) { ProtocolEvidence(ProtocolEvidenceSource.DNS_SD, serviceType = "_airplay._tcp.", serviceName = "service-$it") }
+        assertEquals(DeviceType.UNKNOWN, DeviceTypeClassifier.classify("", "", emptyList(), false, protocolEvidence = evidence).type)
+        assertEquals(DeviceType.UNKNOWN, DeviceTypeClassifier.classify("", "", emptyList(), false,
+            protocolEvidence = listOf(ProtocolEvidence(ProtocolEvidenceSource.DNS_SD, serviceType = "_smb._tcp."))).type)
+    }
+
+    @Test fun conflictingStrongProtocolEvidenceRemainsUnknown() {
+        val evidence = listOf(ProtocolEvidence(ProtocolEvidenceSource.DNS_SD, serviceType = "_ipp._tcp."),
+            ProtocolEvidence(ProtocolEvidenceSource.SSDP, deviceType = "urn:schemas-upnp-org:device:DigitalSecurityCamera:1"))
+        assertEquals(DeviceType.UNKNOWN, DeviceTypeClassifier.classify("", "", emptyList(), false, protocolEvidence = evidence).type)
+    }
+
+    @Test fun specificSsdpModelAndPortEvidenceReinforceNas() {
+        val evidence = ProtocolEvidence(ProtocolEvidenceSource.SSDP, manufacturer = "Synology", model = "DiskStation")
+        val result = DeviceTypeClassifier.classify("", "", listOf(5001), false, protocolEvidence = listOf(evidence))
+        assertEquals(DeviceType.NAS, result.type)
+        assertTrue(result.signals.contains("ssdp:nas-model"))
+        assertTrue(result.signals.contains("port:nas-web"))
+    }
+
+    @Test fun substringInUnrelatedHostnameDoesNotImplyNas() {
+        assertEquals(DeviceType.UNKNOWN, DeviceTypeClassifier.classify("anastasia", "", emptyList(), false).type)
+    }
+
+    @Test fun portRefreshPreservesProtocolBasedClassification() {
+        val evidence = ProtocolEvidence(ProtocolEvidenceSource.DNS_SD, serviceType = "_ipp._tcp.")
+        val device = Device(ip = "10.0.0.5", protocolEvidence = listOf(evidence)).withUpdatedPorts(emptyList())
+        assertEquals(DeviceType.PRINTER, device.deviceType)
+    }
 }

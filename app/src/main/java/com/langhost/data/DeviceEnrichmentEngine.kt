@@ -82,12 +82,15 @@ internal class DeviceEnrichmentEngine(
         val vendor = if (randomMac) "Random MAC" else lookupVendor(macFinal)
         val ports = previousEndpoint?.openPorts.orEmpty()
         val httpFingerprint = previousEndpoint?.httpFingerprint.orEmpty()
+        val currentProtocolEvidence = (if (replaceProtocolEvidence) protocolEvidence else previousEndpoint?.protocolEvidence.orEmpty() + protocolEvidence)
+            .distinct().take(MAX_PROTOCOL_EVIDENCE)
         val classification = DeviceTypeClassifier.classify(
             hostname = hostname,
             vendor = vendor.ifBlank { previous?.vendor.orEmpty() },
             ports = ports,
             isGateway = ip == gateway,
-            httpFingerprint = httpFingerprint
+            httpFingerprint = httpFingerprint,
+            protocolEvidence = currentProtocolEvidence
         )
         return Device(
             ip = ip,
@@ -113,9 +116,7 @@ internal class DeviceEnrichmentEngine(
             typeConfidence = classification.confidence,
             typeEvidence = classification.signals,
             httpFingerprint = httpFingerprint,
-            protocolEvidence = (if (replaceProtocolEvidence) protocolEvidence else previousEndpoint?.protocolEvidence.orEmpty() + protocolEvidence)
-                .distinct()
-                .take(MAX_PROTOCOL_EVIDENCE),
+            protocolEvidence = currentProtocolEvidence,
             isRandomMac = randomMac,
             tags = previous?.tags.orEmpty(),
             auditedPorts = previousEndpoint?.auditedPorts.orEmpty(),

@@ -18,7 +18,8 @@ internal object DeviceTypeClassifier {
         vendor: String,
         ports: List<Int>,
         isGateway: Boolean,
-        httpFingerprint: String = ""
+        httpFingerprint: String = "",
+        protocolEvidence: List<ProtocolEvidence> = emptyList()
     ): Result {
         if (isGateway) return Result(DeviceType.ROUTER, 100, listOf("gateway"))
 
@@ -35,7 +36,12 @@ internal object DeviceTypeClassifier {
         }
 
         fun hostMatch(type: DeviceType, points: Int, signal: String, vararg tokens: String) {
-            if (tokens.any { token -> host.contains(token) }) add(type, points, signal)
+            // Short generic tokens such as "nas" or "phone" require token boundaries.
+            if (tokens.any { token ->
+                if (token in setOf("nas", "phone", "camera", "tablet", "printer", "desktop", "laptop", "notebook", "workstation", "nvr"))
+                    Regex("(^|[^a-z0-9])" + Regex.escape(token) + "([^a-z0-9]|$)").containsMatchIn(host)
+                else host.contains(token)
+            }) add(type, points, signal)
         }
 
         hostMatch(DeviceType.PHONE, 52, "hostname:phone",
@@ -99,6 +105,57 @@ internal object DeviceTypeClassifier {
                 add(DeviceType.TV, 42, "http:tv")
         }
 
+        // Protocol metadata is self-reported, not authenticated. At most one
+        // strongest contribution per source/type prevents duplicate-service inflation.
+        val protocolScores = mutableMapOf<Pair<ProtocolEvidenceSource, DeviceType>, Pair<Int, String>>()
+        fun protocol(source: ProtocolEvidenceSource, type: DeviceType, points: Int, signal: String) {
+            val key = source to type
+            if (points > (protocolScores[key]?.first ?: 0)) protocolScores[key] = points to signal
+        }
+        protocolEvidence.take(32).forEach { item ->
+            when (item.source) {
+                ProtocolEvidenceSource.DNS_SD -> {
+                    val service = item.serviceType.trim().lowercase().trimEnd('.').removeSuffix(".local")
+                    when (service) {
+                        "_ipp._tcp", "_ipps._tcp", "_printer._tcp", "_pdl-datastream._tcp" ->
+                            protocol(item.source, DeviceType.PRINTER, 55, "dns-sd:print")
+                        "_googlecast._tcp" -> protocol(item.source, DeviceType.TV, 44, "dns-sd:cast")
+                        "_airplay._tcp" -> protocol(item.source, DeviceType.TV, 24, "dns-sd:airplay")
+                        "_smb._tcp", "_afpovertcp._tcp", "_nfs._tcp" ->
+                            protocol(item.source, DeviceType.NAS, 18, "dns-sd:files")
+                        "_rtsp._tcp" -> protocol(item.source, DeviceType.CAMERA, 24, "dns-sd:rtsp")
+                        "_ssh._tcp" -> protocol(item.source, DeviceType.SERVER, 18, "dns-sd:ssh")
+                        "_hap._tcp", "_matter._tcp", "_matterc._udp" ->
+                            protocol(item.source, DeviceType.IOT, 45, "dns-sd:home")
+                    }
+                }
+                ProtocolEvidenceSource.SSDP -> {
+                    val type = item.deviceType.trim().lowercase()
+                    when {
+                        Regex("urn:schemas-upnp-org:device:internetgatewaydevice:[0-9]+").matches(type) ->
+                            protocol(item.source, DeviceType.ROUTER, 52, "ssdp:gateway")
+                        Regex("urn:schemas-upnp-org:device:mediarenderer:[0-9]+").matches(type) ->
+                            protocol(item.source, DeviceType.TV, 28, "ssdp:renderer")
+                        Regex("urn:schemas-upnp-org:device:mediaserver:[0-9]+").matches(type) ->
+                            protocol(item.source, DeviceType.NAS, 20, "ssdp:media-server")
+                        Regex("urn:schemas-upnp-org:device:printer:[0-9]+").matches(type) ->
+                            protocol(item.source, DeviceType.PRINTER, 50, "ssdp:printer")
+                        Regex("urn:schemas-upnp-org:device:digitalsecuritycamera:[0-9]+").matches(type) ->
+                            protocol(item.source, DeviceType.CAMERA, 52, "ssdp:camera")
+                    }
+                    // Manufacturer/model are hints only, not a verified MAC assignment.
+                    val model = (item.manufacturer + " " + item.model).lowercase()
+                    when {
+                        listOf("synology", "diskstation", "qnap", "terramaster").any { it in model } ->
+                            protocol(item.source, DeviceType.NAS, 48, "ssdp:nas-model")
+                        listOf("hikvision", "dahua", "reolink").any { it in model } ->
+                            protocol(item.source, DeviceType.CAMERA, 45, "ssdp:camera-model")
+                    }
+                }
+            }
+        }
+        protocolScores.forEach { (key, value) -> add(key.second, value.first, value.second) }
+
         val ranked = scores.entries
             .filter { it.key != DeviceType.UNKNOWN && it.value > 0 }
             .sortedByDescending { it.value }
@@ -110,8 +167,12 @@ internal object DeviceTypeClassifier {
             return Result(DeviceType.UNKNOWN, 0, emptyList())
         }
 
-        val confidence = (42 + best.value / 2 + margin / 4).coerceIn(45, 96)
-        return Result(best.key, confidence, evidence.getValue(best.key).distinct())
+        val signals = evidence.getValue(best.key).distinct()
+        val families = signals.map { it.substringBefore(':') }.toSet()
+        // A single family is not independent corroboration, even with many ports.
+        val maxConfidence = if (families.size == 1) 72 else 96
+        val confidence = (42 + best.value / 2 + margin / 4).coerceIn(45, maxConfidence)
+        return Result(best.key, confidence, signals)
     }
 
     private const val MINIMUM_SCORE = 40

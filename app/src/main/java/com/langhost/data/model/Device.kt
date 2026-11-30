@@ -83,7 +83,7 @@ data class Device(
 
     fun withUpdatedPorts(ports: List<Int>): Device {
         val os = guessOs(ports, vendor, hostname)
-        val classification = DeviceTypeClassifier.classify(hostname, vendor, ports, isGateway, httpFingerprint)
+        val classification = DeviceTypeClassifier.classify(hostname, vendor, ports, isGateway, httpFingerprint, protocolEvidence)
         return copy(
             openPorts = ports,
             osGuess = os,
