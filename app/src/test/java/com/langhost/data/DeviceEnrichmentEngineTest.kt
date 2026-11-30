@@ -349,7 +349,10 @@ class DeviceEnrichmentEngineTest {
 
     @Test
     fun matchingMacAtNewIpKeepsIdentityButNotEndpointEvidence() = runBlocking {
-        val engine = DeviceEnrichmentEngine({ _, _ -> DeviceCustomization() }, { "" }, { "" })
+        val engine = DeviceEnrichmentEngine({ id, _ ->
+            assertEquals("00:11:22:33:44:55@scope", id)
+            DeviceCustomization(nickname = "NAS", notes = "storage")
+        }, { "" }, { "" })
         val old = Device(ip = "192.168.1.50", mac = "00:11:22:33:44:55",
             networkScope = "scope", nickname = "NAS", notes = "storage",
             openPorts = listOf(22), portsScannedAt = 100L, lastConfirmedOnline = 100L,
@@ -390,5 +393,20 @@ class DeviceEnrichmentEngineTest {
             existing = null, existingByStableId = null, now = 200, allowPersistentIdentity = false)
         assertEquals("", fresh.nickname)
         assertFalse(fresh.isFavorite)
+    }
+
+    @Test
+    fun clearedPersistentCustomizationDoesNotReappearFromCache() = runBlocking {
+        val old = Device(ip = "10.0.0.8", mac = "00:11:22:33:44:55",
+            networkScope = "scope", nickname = "old name", notes = "deleted",
+            isFavorite = true, isWatched = true)
+        val engine = DeviceEnrichmentEngine({ _, _ -> DeviceCustomization() }, { "" }, { "" })
+        val fresh = engine.enrich(ip = old.ip, mac = old.mac, bssid = "00:11:22:33:44:66",
+            networkScope = "scope", legacyNetworkScope = "scope", localIp = "10.0.0.2",
+            gateway = "10.0.0.1", existing = old, existingByStableId = old, now = 200L)
+        assertEquals("", fresh.nickname)
+        assertEquals("", fresh.notes)
+        assertFalse(fresh.isFavorite)
+        assertFalse(fresh.isWatched)
     }
 }

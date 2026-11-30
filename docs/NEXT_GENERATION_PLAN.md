@@ -1,6 +1,6 @@
 # LanGhost Next Generation — approved roadmap
 
-Baseline: Phase 7 commit 9059be1429392f2d38ea420f6add1b56b7d4e156. Work on work/lg-next-generation; main unchanged. Retain historical audit and redesign plans. Each increment requires exact-head CI (lint, unit tests, debug/release APK); no merge without explicit approval. Physical Android 8–16, VPN, router, mesh, tablet and accessibility validation separate from CI.
+Baseline: Phase 7 commit 9059be1429392f2d38ea420f6add1b56b7d4e156. Work on work/lg-next-generation; main unchanged. Retain historical audit and redesign plans. Each increment requires exact-head fast CI (debug lint, compilation via debug unit-test tasks, unit tests); APK packaging is manual during development; full release lint, tests, release APK, signing and artifact verification are required at LG-10; no merge without explicit approval. Physical Android 8–16, VPN, router, mesh, tablet and accessibility validation separate from CI.
 
 ## LG-01 — Critical fixes (in progress)
 - [x] Source changes: never reuse cached MAC by IP; restrict inheritance to matching scoped identity; clear endpoint evidence on IP change; suppress cached conflicting IP owner in current inventory; update type/confidence/signals together. Three regression tests added; exact-head CI 46290365208 passed.
@@ -56,3 +56,8 @@ LG-01.2: capture route generation for inventory, manual ports and security TCP s
 - Manual and security scan attachment checks observation freshness for IP-only targets; disable concurrent customization controls during saves.
 - App starts FLAG_SECURE until lock setting loads; locked mode disallows screenshots/recents capture while active, relocks on stop, invalidates stale authentication callbacks. Device-credential fallback and lifecycle behavior need physical Android testing.
 - Five added regression tests, one updated test. Remaining: explicit trusted identity/migration, physical interface selection and real-device tests, privacy of arbitrary free text, external/browser actions and other diagnostics. Do not claim all LG-01 closed until reviewed.
+
+## CI policy update and LG-01.4 regression follow-up
+- CI 46350116692: lint passed; 221 tests executed, one failed (matchingMacAtNewIpKeepsIdentityButNotEndpointEvidence); APK steps skipped. The fixture still expected cache-based restoration after saved customization became authoritative. Update fixture to supply persisted data, retain endpoint-clearing assertions, and add a regression ensuring cleared saved notes/favorites/watch cannot reappear from cache.
+- Android CI now runs lint and unit tests in one Gradle invocation, uploads verification reports, and does not package APKs. Separate manual APK build retains debug and unsigned release artifacts; existing tag-triggered release workflow remains unchanged. Manual workflow dispatch may require workflow registration on the default branch. No release/tag or merge authorized at this stage.
+- Final release must be installable and signed with an approved release key; current Gradle release configuration does not configure signing. Signing and physical validation are LG-10 gates. Build on demand if packaging/resources/dependency changes warrant an intermediate check. Fast CI does not validate release packaging.

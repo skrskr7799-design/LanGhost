@@ -60,24 +60,17 @@ jobs:
       - name: Verify Gradle Wrapper
         run: ./gradlew --version
 
-      - name: Run Android Lint
-        run: ./gradlew --no-daemon --stacktrace :app:lintDebug
+      - name: Run Android Lint and unit tests
+        run: ./gradlew --no-daemon --stacktrace :app:lintDebug :app:testDebugUnitTest
 
-      - name: Run unit tests
-        run: ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest
-
-      - name: Build Debug APK
-        run: ./gradlew --no-daemon --stacktrace :app:assembleDebug
-
-      - name: Build Release APK
-        run: ./gradlew --no-daemon --stacktrace :app:assembleRelease
-
-      - name: Upload APK artifacts
+      - name: Upload verification reports
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: langhost-apks
+          name: android-verification-reports
           path: |
-            app/build/outputs/apk/debug/*.apk
-            app/build/outputs/apk/release/*.apk
-          if-no-files-found: error
-          retention-days: 14
+            app/build/reports/lint-results-debug.*
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 7
