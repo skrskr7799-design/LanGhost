@@ -10,6 +10,25 @@ object NetworkIdentity {
         return digest(material)
     }
 
+    /** Conservative AP-specific observation scope. Never equate two known BSSIDs
+     * merely because SSID, gateway and subnet match. Roaming can split scopes until
+     * an explicit trusted network grouping is available.
+     */
+    fun observationScopeId(ssid: String, gateway: String, ipAddress: String, netmask: String, bssid: String): String {
+        val ap = knownBssid(bssid) ?: return scopeId(ssid, gateway, ipAddress, netmask)
+        val parts = listOf("ap-v2") + identityParts(ssid, gateway, ipAddress, netmask) + ap
+        return digest(parts.joinToString("") { "${it.length}:$it" })
+    }
+
+    fun knownBssid(value: String): String? {
+        val ap = value.trim().uppercase(java.util.Locale.ROOT)
+        return ap.takeIf {
+            it.matches(Regex("([0-9A-F]{2}:){5}[0-9A-F]{2}")) &&
+                it !in setOf("02:00:00:00:00:00", "00:00:00:00:00:00", "FF:FF:FF:FF:FF:FF") &&
+                (it.take(2).toInt(16) and 1) == 0
+        }
+    }
+
     /** Previous delimiter-based identity, used only to migrate saved device customizations. */
     fun legacyScopeId(ssid: String, gateway: String, ipAddress: String, netmask: String): String {
         val parts = identityParts(ssid, gateway, ipAddress, netmask)

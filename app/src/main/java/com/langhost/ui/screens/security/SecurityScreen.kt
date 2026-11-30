@@ -87,7 +87,7 @@ fun SecurityScreen(onBack: () -> Unit) {
 
     val currentNetworkScope = remember(network) {
         if (network.isConnected) {
-            NetworkIdentity.scopeId(network.ssid, network.gateway, network.ipAddress, network.netmask)
+            NetworkIdentity.observationScopeId(network.ssid, network.gateway, network.ipAddress, network.netmask, network.bssid)
         } else ""
     }
     val report = remember(

@@ -53,4 +53,20 @@ class NetworkIdentityTest {
         assertEquals("unknown", NetworkIdentity.scopeId("—", "0.0.0.0", "0.0.0.0", "0.0.0.0"))
     }
 
+
+    @Test
+    fun differentKnownAccessPointsNeverShareObservationScope() {
+        val a = NetworkIdentity.observationScopeId("Home", "192.168.1.1", "192.168.1.20", "255.255.255.0", "00:11:22:33:44:55")
+        val b = NetworkIdentity.observationScopeId("Home", "192.168.1.1", "192.168.1.20", "255.255.255.0", "00:11:22:33:44:66")
+        assertNotEquals(a, b)
+        assertEquals(a, NetworkIdentity.observationScopeId("Home", "192.168.1.1", "192.168.1.21", "255.255.255.0", "00:11:22:33:44:55"))
+        assertNotEquals(a, NetworkIdentity.scopeId("Home", "192.168.1.1", "192.168.1.20", "255.255.255.0"))
+    }
+
+    @Test
+    fun redactedBssidDoesNotInventAnAccessPointIdentity() {
+        val base = NetworkIdentity.scopeId("Home", "192.168.1.1", "192.168.1.20", "255.255.255.0")
+        assertEquals(base, NetworkIdentity.observationScopeId("Home", "192.168.1.1", "192.168.1.20", "255.255.255.0", "02:00:00:00:00:00"))
+        assertEquals(null, NetworkIdentity.knownBssid("—"))
+    }
 }

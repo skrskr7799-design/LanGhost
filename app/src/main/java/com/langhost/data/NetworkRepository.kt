@@ -134,11 +134,12 @@ class NetworkRepository(context: Context) {
 
     private fun networkScope(info: NetworkInfo): String? {
         if (!info.isConnected) return null
-        return NetworkIdentity.scopeId(
+        return NetworkIdentity.observationScopeId(
             ssid = info.ssid,
             gateway = info.gateway,
             ipAddress = info.ipAddress,
-            netmask = info.netmask
+            netmask = info.netmask,
+            bssid = info.bssid
         )
     }
 
@@ -206,6 +207,7 @@ class NetworkRepository(context: Context) {
                 // Device customizations live in DataStore; the in-memory cache is scoped and bounded
                 // to the active network so moving between many networks cannot grow it indefinitely.
                 devicesCache.clear()
+                ScanDiff.clear()
                 _devices.value = emptyList()
                 _lastDiff.value = null
                 _lastScanTime.value = 0L
@@ -241,7 +243,7 @@ class NetworkRepository(context: Context) {
 
     }
 
-    suspend fun scanNearbyNetworks(): List<WifiNetwork> = withContext(Dispatchers.IO) {
+    suspend fun scanNearbyNetworks(): List<WifiNetwork> = withContext(Dispatchers.IO + captureScanRoute()) {
         refreshNetworkInfo()
         val scanScope = currentNetworkScope()
         val batch = wifiScanCoordinator.scan()
@@ -261,8 +263,8 @@ class NetworkRepository(context: Context) {
         if (committed) batch.results else emptyList()
     }
 
-    suspend fun scanDevices() = withContext(Dispatchers.IO + captureScanRoute()) {
-        if (!scanMutex.tryLock()) return@withContext
+    suspend fun scanDevices(): DiscoveryScanResult? = withContext(Dispatchers.IO + captureScanRoute()) {
+        if (!scanMutex.tryLock()) return@withContext null
         _isScanning.value = true
         _scanCoverage.value = ScanCoverage()
         _securityPortsScanCompleted.value = false
@@ -271,7 +273,7 @@ class NetworkRepository(context: Context) {
             refreshNetworkInfo()
             val networkInfo = _networkInfo.value
             if (!networkInfo.isConnected || networkInfo.ipAddress == "—" || networkInfo.ipAddress == "0.0.0.0") {
-                return@withContext
+                return@withContext null
             }
 
             val settings = appSettings.getOnce()
@@ -280,18 +282,12 @@ class NetworkRepository(context: Context) {
             val gateway = networkInfo.gateway
             val bssid = networkInfo.bssid
             val activeNetwork = requireScanNetwork()
-            val networkScope = NetworkIdentity.scopeId(
-                ssid = networkInfo.ssid,
-                gateway = gateway,
-                ipAddress = localIp,
-                netmask = networkInfo.netmask
-            )
-            val legacyNetworkScope = NetworkIdentity.legacyScopeId(
-                ssid = networkInfo.ssid,
-                gateway = gateway,
-                ipAddress = localIp,
-                netmask = networkInfo.netmask
-            )
+            val networkScope = networkScope(networkInfo) ?: return@withContext null
+            // An old SSID/subnet key cannot establish that it belongs to this AP.
+            // Preserve old records, but do not silently attach them to a new AP scope.
+            val legacyNetworkScope = if (NetworkIdentity.knownBssid(bssid) != null) networkScope
+                else NetworkIdentity.legacyScopeId(networkInfo.ssid, gateway, localIp, networkInfo.netmask)
+            val knownBefore = devicePreferences.getKnownIds()
             // Keep ARP parsing and interface selection in the Android repository;
             // discovery orchestration itself is platform-independent and independently tested.
             val arpReadable = AtomicBoolean(false)
@@ -372,33 +368,35 @@ class NetworkRepository(context: Context) {
                 now = now
             )
 
+            ensureCurrentNetworkScope(networkScope)
+            // Persist a completed observation batch in one transaction; do not rewrite
+            // existing user customizations using a snapshot taken before a user edit.
+            val confirmed = onlineDevices.filter { it.lastConfirmedOnline == now }
+            val knownDevices = confirmed.filter { it.mac.isNotBlank() && !it.isLocalDevice && !it.isGateway }
+            devicePreferences.saveKnownIds(knownDevices.map { it.stableId }, onlineDevices)
             refreshNetworkInfo()
+            var published = emptyList<Device>()
             val committed = commitIfCurrentNetwork(networkScope) {
-                _lastDiff.value = ScanDiff.updateAndDiff(result, networkScope)
-                _devices.value = result
+                val currentById = _devices.value.associateBy { it.stableId }
+                published = result.map { snapshot ->
+                    val current = currentById[snapshot.stableId]
+                    if (current != null && current.mac.isNotBlank()) snapshot.copy(
+                        nickname = current.nickname, notes = current.notes,
+                        isFavorite = current.isFavorite, isWatched = current.isWatched
+                    ) else snapshot
+                }
+                _lastDiff.value = ScanDiff.updateAndDiff(published, networkScope)
+                _devices.value = published
                 _lastScanTime.value = now
-                onlineDevices.forEach { devicesCache[it.stableId] = it }
-            }
-            if (!committed) return@withContext
-            devicePreferences.saveKnownIds(onlineDevices.map { it.stableId })
-
-            onlineDevices.forEach { d ->
-                devicePreferences.saveCustomization(
-                    d.stableId,
-                    DeviceCustomization(
-                        nickname = d.nickname,
-                        notes = d.notes,
-                        isFavorite = d.isFavorite,
-                        isWatched = d.isWatched,
-                        firstSeen = d.firstSeen
-                    )
-                )
-            }
-            // Cancelled or failed discovery must not be presented as completed security evidence.
-            refreshNetworkInfo()
-            commitIfCurrentNetwork(networkScope) {
                 _scanCoverage.value = completedCoverage.copy(scannedAt = System.currentTimeMillis())
+                devicesCache.clear()
+                published.forEach { devicesCache[it.stableId] = it }
             }
+            if (!committed) return@withContext null
+            DiscoveryScanResult(
+                devices = published,
+                newConfirmedDevices = newConfirmedDevices(networkScope, bssid, knownBefore, knownDevices)
+            )
         } finally {
             _isScanning.value = false
             scanMutex.unlock()
@@ -612,7 +610,35 @@ class NetworkRepository(context: Context) {
     fun getDevice(ip: String): Device? {
         val scope = currentNetworkScope() ?: return null
         return _devices.value.firstOrNull { it.ip == ip && it.networkScope == scope }
-            ?: devicesCache.values.firstOrNull { it.ip == ip && it.networkScope == scope }
+    }
+
+    /** A history check is bound to the same route and observed endpoint as its detail screen. */
+    suspend fun probeDeviceTcp(device: Device): Long? = withContext(Dispatchers.IO + captureScanRoute()) {
+        ensureCurrentNetworkScope(device.networkScope)
+        fun checkTarget() {
+            check(_devices.value.any { sameObservedEndpoint(it, device) }) {
+                "Device observation changed"
+            }
+        }
+        checkTarget()
+        var latency: Long? = null
+        for (port in listOf(80, 443, 22)) {
+            ensureCurrentNetworkScope(device.networkScope)
+            checkTarget()
+            latency = createBoundScanSocket().use { socket ->
+                val started = System.nanoTime()
+                try {
+                    socket.connect(java.net.InetSocketAddress(device.ip, port), 500)
+                    java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+                } catch (_: java.io.IOException) {
+                    null
+                }
+            }
+            if (latency != null) break
+        }
+        ensureCurrentNetworkScope(device.networkScope)
+        checkTarget()
+        latency
     }
 
     suspend fun getKnownIds(): Set<String> = devicePreferences.getKnownIds()

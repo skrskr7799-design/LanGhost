@@ -147,7 +147,7 @@ fun DeviceDetailScreen(
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        StatusBadge(if (device.isOnline) "Онлайн" else "Оффлайн", if (device.isOnline) StatusTone.Success else StatusTone.Neutral)
+                        StatusBadge(if (device.isOnline) "Онлайн" else "Не подтверждено", if (device.isOnline) StatusTone.Success else StatusTone.Neutral)
                         if (device.isGateway) StatusBadge("Шлюз", StatusTone.Info)
                         if (device.isLocalDevice) StatusBadge("Это устройство", StatusTone.Warning)
                         if (state.isWatched) StatusBadge("Наблюдение", StatusTone.Info)
@@ -194,7 +194,7 @@ fun DeviceDetailScreen(
                         InfoRow("Основание", device.typeEvidence.joinToString(" · ") { typeEvidenceLabel(it) })
                     }
                     InfoRow("ОС (предположение)", device.osGuess.ifBlank { "Неизвестно" })
-                    InfoRow("Статус", if (device.isOnline) "Онлайн" else "Оффлайн")
+                    InfoRow("Статус", if (device.isOnline) "Онлайн" else "Не подтверждено")
                     if (device.isRandomMac) InfoRow("MAC", "Рандомизированный")
                     if (device.httpFingerprint.isNotBlank()) InfoRow("HTTP", device.httpFingerprint)
                     if (device.protocolEvidence.isNotEmpty()) {
@@ -229,7 +229,7 @@ fun DeviceDetailScreen(
                 }
             }
 
-            PingHistorySection(ip = device.ip)
+            key(device.stableId, device.ip, device.networkBssid) { PingHistorySection(device = device) }
 
             if (device.mac.isNotBlank() && !device.isLocalDevice) {
                 Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Surface), shape = LanGhostShapes.card) {

@@ -1,6 +1,8 @@
 package com.langhost.data
 
 import android.content.Context
+import androidx.work.Constraints
+import androidx.work.NetworkType
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
@@ -25,16 +27,9 @@ class WatchWorker(
             }
 
             val repository = NetworkRepository.getInstance(applicationContext)
-            val knownBefore = repository.getKnownIds()
+            val result = repository.scanDevices() ?: return Result.success()
 
-            repository.scanDevices()
-
-            val after = repository.devices.value.filter { it.isOnline }
-            val newDevices = after.filter {
-                it.stableId !in knownBefore && !it.isLocalDevice && !it.isGateway
-            }
-
-            if (settings.notifyNewDevices && newDevices.isNotEmpty() && knownBefore.isNotEmpty()) {
+            if (settings.notifyNewDevices && result.newConfirmedDevices.isNotEmpty()) {
                 NotificationHelper.notifyNewDevices(applicationContext)
             }
 
@@ -52,6 +47,7 @@ class WatchWorker(
 
         fun start(context: Context) {
             val request = PeriodicWorkRequestBuilder<WatchWorker>(15, TimeUnit.MINUTES)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 WORK_NAME,

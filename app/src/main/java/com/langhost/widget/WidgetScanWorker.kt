@@ -7,7 +7,6 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.langhost.data.NetworkRepository
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.first
 
 /**
  * Performs widget-triggered discovery as persistent work instead of holding a
@@ -21,8 +20,8 @@ class WidgetScanWorker(
     override suspend fun doWork(): Result {
         return try {
             val repository = NetworkRepository.getInstance(applicationContext)
-            repository.scanDevices()
-            val onlineCount = repository.devices.first().count { it.isOnline }
+            val result = repository.scanDevices() ?: return Result.success()
+            val onlineCount = result.devices.count { it.isOnline }
             val manager = AppWidgetManager.getInstance(applicationContext)
             val ids = manager.getAppWidgetIds(
                 ComponentName(applicationContext, ScanWidgetProvider::class.java)

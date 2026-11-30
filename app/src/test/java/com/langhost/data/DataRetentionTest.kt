@@ -90,4 +90,12 @@ class DataRetentionTest {
             )
         )
     }
+
+    @Test
+    fun onlyAutomaticRecordsCanBePrunedWithKnownDeviceHistory() {
+        assertEquals(false, hasUserCustomization(DeviceCustomization(firstSeen = 100L)))
+        assertEquals(true, hasUserCustomization(DeviceCustomization(notes = "Important")))
+        assertEquals(true, hasUserCustomization(DeviceCustomization(isFavorite = true)))
+        assertEquals(true, hasUserCustomization(DeviceCustomization(isWatched = true)))
+    }
 }
