@@ -3,6 +3,13 @@ package com.langhost.ui.screens.devices
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -41,7 +48,7 @@ import com.langhost.ui.theme.*
 import com.langhost.ui.theme.TechnicalTypography
 
 private enum class DeviceFilter(val label: String) {
-    ALL("Все"), ONLINE("Онлайн"), OFFLINE("Не подтверждено"), FAVORITES("Избранное"), WATCHED("Наблюдение")
+    ALL("Все"), ONLINE("Подтверждены"), OFFLINE("Не подтверждено"), FAVORITES("Избранное"), WATCHED("Наблюдение")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -58,12 +65,14 @@ fun DevicesScreen(
     val context = LocalContext.current
     val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsState(initial = AppSettingsData())
     var showExportMenu by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
-    var selectedFilter by remember { mutableStateOf(DeviceFilter.ALL) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var selectedFilter by rememberSaveable { mutableStateOf(DeviceFilter.ALL) }
     var selectedDeviceIp by remember { mutableStateOf<String?>(null) }
 
-    val onlineCount = devices.count { it.isOnline }
-    val filteredDevices = remember(devices, searchQuery, selectedFilter) {
+    var clock by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while(true) { kotlinx.coroutines.delay(15000); clock=System.currentTimeMillis() } }
+    val onlineCount = remember(devices,clock) { devices.count { it.isOnline } }
+    val filteredDevices = remember(devices, searchQuery, selectedFilter, clock, appSettings.maskNetworkIdentifiers) {
         devices.asSequence()
             .filter { device ->
                 when (selectedFilter) {
@@ -76,10 +85,10 @@ fun DevicesScreen(
             }
             .filter { device ->
                 val query = searchQuery.trim()
-                query.isBlank() || listOf(device.displayName, device.ip, device.mac, device.hostname, device.vendor)
+                query.isBlank() || listOf(PrivacyFormatter.deviceName(device, appSettings.maskNetworkIdentifiers), PrivacyFormatter.ip(device.ip, appSettings.maskNetworkIdentifiers), PrivacyFormatter.mac(device.mac, appSettings.maskNetworkIdentifiers), if(appSettings.maskNetworkIdentifiers) "" else device.hostname, device.vendor)
                     .any { it.contains(query, ignoreCase = true) }
             }
-            .sortedWith(compareByDescending<Device> { it.isOnline }.thenBy { it.displayName.lowercase() })
+            .sortedWith(compareByDescending<Device> { it.isGateway }.thenByDescending { it.isLocalDevice }.thenByDescending { it.isFavorite }.thenByDescending { it.isOnline }.thenBy { it.displayName.lowercase() })
             .toList()
     }
     LaunchedEffect(filteredDevices) {
@@ -150,7 +159,7 @@ fun DevicesScreen(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentAlignment = Alignment.TopCenter
         ) {
-        val isWideLayout = maxWidth >= 840.dp
+        val isWideLayout = maxWidth >= 620.dp
         Row(
             modifier = Modifier.widthIn(max = 1440.dp).fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(if (isWideLayout) 16.dp else 0.dp)
@@ -158,19 +167,19 @@ fun DevicesScreen(
         LazyColumn(
             modifier = Modifier.weight(if (isWideLayout) 1.15f else 1f).fillMaxHeight(),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
                 PageHeading(
-                    title = "Кто в вашей сети",
-                    subtitle = "Обнаруженные устройства и их текущее состояние",
+                    title = "Устройства сети",
+                    subtitle = "Инвентарь и последние подтверждения доступности",
                     eyebrow = "DEVICE DISCOVERY"
                 )
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     DeviceMetric(value = devices.size.toString(), label = "Всего", modifier = Modifier.weight(1f))
-                    DeviceMetric(value = onlineCount.toString(), label = "Онлайн", accent = Success, modifier = Modifier.weight(1f))
+                    DeviceMetric(value = onlineCount.toString(), label = "Подтверждены", accent = Success, modifier = Modifier.weight(1f))
                     DeviceMetric(value = (devices.size - onlineCount).toString(), label = "Не подтверждено", accent = TextSecondary, modifier = Modifier.weight(1f))
                 }
             }
@@ -247,7 +256,7 @@ fun DevicesScreen(
                             Icon(Icons.Default.Close, contentDescription = "Очистить поиск")
                         }
                     },
-                    shape = LanGhostShapes.control,
+                    shape = CutCornerShape(10.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = Primary,
                         unfocusedBorderColor = Border,
@@ -271,6 +280,7 @@ fun DevicesScreen(
                             selected = selectedFilter == filter,
                             onClick = { selectedFilter = filter },
                             label = { Text("${filter.label} · ${count}") },
+                            shape = CutCornerShape(8.dp),
                             leadingIcon = if (selectedFilter == filter) {
                                 { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
                             } else null,
@@ -305,8 +315,8 @@ fun DevicesScreen(
                     )
                 }
             } else {
-                items(filteredDevices, key = { it.stableId }) { device ->
-                    DeviceInventoryRow(device = device, maskIdentifiers = appSettings.maskNetworkIdentifiers, onClick = {
+                items(filteredDevices, key = { it.stableId + "|" + it.ip }) { device ->
+                    DeviceInventoryRow(device = device, maskIdentifiers = appSettings.maskNetworkIdentifiers, selected = isWideLayout && selectedDeviceIp == device.ip, onClick = {
                         selectedDeviceIp = device.ip
                         if (!isWideLayout) onDeviceClick(device.ip)
                     })
@@ -343,7 +353,7 @@ private fun DevicePreviewPanel(
             )
         } else {
             Column(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Row(
@@ -351,7 +361,7 @@ private fun DevicePreviewPanel(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(deviceIcon(device.deviceType), contentDescription = null, tint = if (device.isOnline) AccentCyan else TextSecondary, modifier = Modifier.size(30.dp))
+                    Icon(deviceIcon(device.deviceType), contentDescription = null, tint = if (device.isOnline) Primary else TextSecondary, modifier = Modifier.size(30.dp))
                     StatusBadge(
                         deviceStatusLabel(device),
                         if (device.isOnline) StatusTone.Success else StatusTone.Neutral
@@ -371,9 +381,9 @@ private fun DevicePreviewPanel(
                     if (device.deviceType == DeviceType.UNKNOWN) "Не определён" else
                         "${deviceTypeLabel(device.deviceType)} · ${device.typeConfidence}%"
                 )
-                DevicePreviewFact("ИМЯ ХОСТА", device.hostname.ifBlank { "—" })
-                DevicePreviewFact("ОТКРЫТЫЕ ПОРТЫ", if (device.openPorts.isEmpty()) "Не проверялись" else device.openPorts.joinToString(", "))
-                Spacer(Modifier.weight(1f))
+                DevicePreviewFact("ИМЯ ХОСТА", if(maskIdentifiers) "Скрыто" else device.hostname.ifBlank { "—" })
+                DevicePreviewFact("ОТКРЫТЫЕ ПОРТЫ", if (device.openPorts.isEmpty()) "Нет наблюдений открытых портов" else device.openPorts.joinToString(", "))
+                Spacer(Modifier.height(12.dp))
                 Button(
                     onClick = onOpenFull,
                     modifier = Modifier.fillMaxWidth(),
@@ -412,25 +422,25 @@ private fun DeviceMetric(
 }
 
 @Composable
-private fun DeviceInventoryRow(device: Device, maskIdentifiers: Boolean, onClick: () -> Unit) {
+private fun DeviceInventoryRow(device: Device, maskIdentifiers: Boolean, selected: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        color = Surface,
+        modifier = Modifier.fillMaxWidth().semantics { this.selected = selected },
+        color = if(selected) SurfaceHighlight else Surface,
         contentColor = TextPrimary,
         shape = LanGhostShapes.card,
-        border = androidx.compose.foundation.BorderStroke(1.dp, Border.copy(alpha = 0.78f))
+        border = androidx.compose.foundation.BorderStroke(1.dp, if(selected) Primary.copy(alpha=.75f) else Border)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 15.dp, vertical = 14.dp),
+            modifier = Modifier.background(Brush.horizontalGradient(listOf(if(selected) SurfaceHighlight else SurfaceElevated,Surface))).padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(13.dp)
         ) {
             Box(
-                modifier = Modifier.size(44.dp).clip(LanGhostShapes.control).background(if (device.isOnline) Primary.copy(alpha = 0.11f) else SurfaceElevated),
+                modifier = Modifier.size(48.dp).clip(CutCornerShape(9.dp)).background(if (device.isOnline) Primary.copy(alpha = 0.11f) else SurfaceElevated),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(deviceIcon(device.deviceType), contentDescription = null, tint = if (device.isOnline) AccentCyan else TextSecondary, modifier = Modifier.size(22.dp))
+                Icon(deviceIcon(device.deviceType), contentDescription = null, tint = if (device.isOnline) Primary else TextSecondary, modifier = Modifier.size(22.dp))
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -468,14 +478,14 @@ private fun DeviceInventoryRow(device: Device, maskIdentifiers: Boolean, onClick
 }
 
 private fun deviceStatusLabel(device: Device): String = when {
-    device.isOnline && device.discoveryEvidence == DiscoveryEvidence.NSD_SERVICE_OBSERVATION -> "Онлайн · mDNS"
-    device.isOnline && device.discoveryEvidence == DiscoveryEvidence.SSDP_RESPONSE_OBSERVATION -> "Онлайн · SSDP"
-    device.isOnline && device.discoveryEvidence == DiscoveryEvidence.HOST_REACHABILITY_PROBE -> "Онлайн · ping"
-    device.isOnline -> "Онлайн"
+    device.isOnline && device.discoveryEvidence == DiscoveryEvidence.NSD_SERVICE_OBSERVATION -> "Подтв. · mDNS"
+    device.isOnline && device.discoveryEvidence == DiscoveryEvidence.SSDP_RESPONSE_OBSERVATION -> "Подтв. · SSDP"
+    device.isOnline && device.discoveryEvidence == DiscoveryEvidence.HOST_REACHABILITY_PROBE -> "Подтв. · ping"
+    device.isOnline -> "Подтверждено"
     device.discoveryEvidence == DiscoveryEvidence.ARP_OBSERVATION -> "ARP-наблюдение"
     device.discoveryEvidence == DiscoveryEvidence.GATEWAY_CONFIGURATION -> "Шлюз · не проверен"
     device.discoveryEvidence == DiscoveryEvidence.UNKNOWN -> "Не подтверждено"
-    else -> "Оффлайн"
+    else -> "Не подтверждено"
 }
 
 private fun deviceTypeLabel(type: DeviceType): String = when (type) {
