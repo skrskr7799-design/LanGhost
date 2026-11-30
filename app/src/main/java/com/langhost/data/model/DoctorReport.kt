@@ -1,0 +1,21 @@
+package com.langhost.data.model
+
+enum class DoctorCheck { OPEN, REFUSED, TIMEOUT, FAILED, UNAVAILABLE, SKIPPED }
+enum class DoctorStage { LOCAL, INTERNET, DNS, TLS, COMPLETE }
+enum class DoctorFinding { NO_DEFAULT_NETWORK, VPN_ACTIVE, CAPTIVE_PORTAL, WEAK_WIFI, GATEWAY_UNCONFIRMED, GATEWAY_VARIABLE, EXTERNAL_UNCONFIRMED, DNS_SUSPECTED, TLS_UNCONFIRMED, TESTED_PATH_OK, INSUFFICIENT_EVIDENCE }
+data class DoctorSample(val status: DoctorCheck, val latencyMs: Long? = null)
+data class DoctorDns(val status: DoctorCheck, val latencyMs: Long? = null, val addressCount: Int = 0)
+data class DoctorReport(
+    val transport: NetworkTransport,
+    val signalDbm: Int?,
+    val linkSpeedMbps: Int?,
+    val validated: Boolean?,
+    val captivePortal: Boolean?,
+    val gateway: List<DoctorSample> = emptyList(),
+    val external: List<DoctorSample> = emptyList(),
+    val dns: List<DoctorDns> = emptyList(),
+    val tls: DoctorSample = DoctorSample(DoctorCheck.SKIPPED),
+    val externalEnabled: Boolean,
+    val findings: List<DoctorFinding> = emptyList(),
+    val checkedAt: Long = System.currentTimeMillis()
+)

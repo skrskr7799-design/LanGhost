@@ -174,7 +174,7 @@ private fun DiagnosticsFeature(
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("Проверить сеть", style = MaterialTheme.typography.headlineMedium, color = TextPrimary, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Проверка доступности узлов, DNS-разрешения и внешнего сетевого адреса.",
+                    "Network Doctor: автоматическая проверка маршрута, шлюза, DNS и TLS. Ручные инструменты также доступны.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary
                 )
@@ -185,7 +185,7 @@ private fun DiagnosticsFeature(
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(13.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Primary)
-                ) { Text("Ping / DNS", maxLines = 1) }
+                ) { Text("Диагностика", maxLines = 1) }
                 Button(
                     onClick = onPublicIp,
                     modifier = Modifier.weight(1f),

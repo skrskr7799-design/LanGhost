@@ -122,6 +122,7 @@ fun UtilitiesScreen(onBack: () -> Unit) {
                     subtitle = "Проверьте доступность узла и узнайте, какие адреса возвращает DNS",
                     eyebrow = "NETWORK DIAGNOSTICS"
                 )
+                com.langhost.ui.components.NetworkDoctorPanel(repository)
                 if (wide) {
                     Row(horizontalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.fillMaxWidth()) {
                         ProbePanel(host, { host = it }, loading, { execute("PING") }, { execute("DNS") }, Modifier.weight(0.95f))

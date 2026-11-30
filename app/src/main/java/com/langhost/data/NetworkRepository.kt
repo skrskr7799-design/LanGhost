@@ -61,6 +61,8 @@ class NetworkRepository(context: Context) {
     private val networkStateLock = Any()
     @Volatile private var publishedActiveNetwork: Network? = null
     private var routeGeneration = 0L
+    private val _diagnosticRouteRevision = MutableStateFlow(0L)
+    val diagnosticRouteRevision: StateFlow<Long> = _diagnosticRouteRevision.asStateFlow()
     private val networkMonitor = AndroidNetworkMonitor(connectivityManager, wifiManager) {
         refreshNetworkInfo()
     }
@@ -224,6 +226,7 @@ class NetworkRepository(context: Context) {
                 previous.ipv6Addresses.toSet() != next.ipv6Addresses.toSet() ||
                 previous.ipv6Gateways.toSet() != next.ipv6Gateways.toSet()) {
                 routeGeneration++
+                _diagnosticRouteRevision.value = routeGeneration
                 // Do not carry device, port, or nearby-AP evidence across logical networks.
                 // Device customizations live in DataStore; the in-memory cache is scoped and bounded
                 // to the active network so moving between many networks cannot grow it indefinitely.
@@ -775,6 +778,17 @@ class NetworkRepository(context: Context) {
             refreshNetworkInfo()
             requireScanNetwork()
             result
+        }
+
+    suspend fun runNetworkDoctor(external: Boolean, progress: (com.langhost.data.model.DoctorStage) -> Unit): com.langhost.data.model.DoctorReport? =
+        withContext(Dispatchers.IO + captureScanRoute()) {
+            if (!scanMutex.tryLock()) return@withContext null
+            try {
+                val network = requireScanNetwork()
+                val info = _networkInfo.value
+                AndroidNetworkDoctor(connectivityManager).run(network,info,external,
+                    checkpoint = { refreshNetworkInfo(); requireScanNetwork(); Unit }, progress = progress)
+            } finally { scanMutex.unlock() }
         }
 
     suspend fun sendWakePacket(mac: String, broadcast: String = "255.255.255.255", port: Int = 9,
