@@ -51,7 +51,7 @@ fun SecurityScreen(onBack: () -> Unit) {
     val repo = remember { NetworkRepository.getInstance(context) }
     val appSettings by remember(context) {
         AppSettings(context.applicationContext).settingsFlow
-    }.collectAsState(initial = AppSettingsData())
+    }.collectAsState(initial = AppSettingsData(maskNetworkIdentifiers = true))
     val scope = rememberCoroutineScope()
 
     var evidenceNow by remember { mutableLongStateOf(System.currentTimeMillis()) }

@@ -45,7 +45,7 @@ fun NetworkProfilesScreen(onBack: () -> Unit) {
     val store = remember { NetworkProfiles(context) }
     val repo = remember { NetworkRepository.getInstance(context) }
     val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }
-        .collectAsState(initial = AppSettingsData())
+        .collectAsState(initial = AppSettingsData(maskNetworkIdentifiers = true))
     val profiles by store.profilesFlow.collectAsState(initial = emptyList())
     val activeId by store.activeIdFlow.collectAsState(initial = null)
     val network by repo.networkInfo.collectAsState()

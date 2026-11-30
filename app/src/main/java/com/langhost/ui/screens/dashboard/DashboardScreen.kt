@@ -123,7 +123,7 @@ fun DashboardScreen(
     val state by viewModel.uiState.collectAsState()
     val scanProgress by viewModel.scanProgress.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
-    val appSettings by androidx.compose.runtime.remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsState(initial = AppSettingsData())
+    val appSettings by androidx.compose.runtime.remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsState(initial = AppSettingsData(maskNetworkIdentifiers = true))
     val network = state.networkInfo
     val permissions = buildList {
         add(Manifest.permission.ACCESS_FINE_LOCATION)

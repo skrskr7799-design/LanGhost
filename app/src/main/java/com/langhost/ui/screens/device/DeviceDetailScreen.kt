@@ -56,7 +56,7 @@ fun DeviceDetailScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsState(initial = AppSettingsData())
+    val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsState(initial = AppSettingsData(maskNetworkIdentifiers = true))
     val scope = rememberCoroutineScope()
     val viewModel: DeviceDetailViewModel = viewModel(
         key = deviceIp,

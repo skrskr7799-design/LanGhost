@@ -49,3 +49,7 @@ Utilities: generation guards prevent cancelled requests from overwriting subsequ
 ### LG-10A.1E second pass
 
 Public IP results are hidden and invalidated on diagnostic route revision change; cancel outstanding lookup, guard late completion, require manual refresh. This is route revision based, not proof that public IP cannot change within a route. Devices, topology and nearby Wi-Fi use masked initial settings until persisted preferences load. Physical permission and VPN transition tests remain pending.
+
+### LG-10A.1E third pass
+
+Extend masked initial preference state to dashboard, device detail, network profiles, security and WoL profiles. Persisted preference remains authoritative. Settings view model initial state intentionally unchanged pending review of write semantics. Device permission denial and accessibility acceptance require physical testing.

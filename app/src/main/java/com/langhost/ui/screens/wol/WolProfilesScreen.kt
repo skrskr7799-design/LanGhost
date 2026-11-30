@@ -41,7 +41,7 @@ fun WolProfilesScreen(onBack: () -> Unit) {
     val store = remember { WolProfiles(context) }
     val repository = remember(context) { NetworkRepository.getInstance(context) }
     val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }
-        .collectAsState(initial = AppSettingsData())
+        .collectAsState(initial = AppSettingsData(maskNetworkIdentifiers = true))
     val profiles by store.profilesFlow.collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
     var showAdd by remember { mutableStateOf(false) }
