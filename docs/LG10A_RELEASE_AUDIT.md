@@ -53,3 +53,7 @@ Public IP results are hidden and invalidated on diagnostic route revision change
 ### LG-10A.1E third pass
 
 Extend masked initial preference state to dashboard, device detail, network profiles, security and WoL profiles. Persisted preference remains authoritative. Settings view model initial state intentionally unchanged pending review of write semantics. Device permission denial and accessibility acceptance require physical testing.
+
+### LG-10A.1E final pass
+
+Channel analyzer now gates channel candidates and scan-dependent recommendations on completed, recent (five-minute), permission-granted, error-free snapshots and no active scan. Shared lifecycle wall clock updates snapshot freshness. Duplicate scan launch guarded synchronously; incomplete scan reported even if a prior timestamp exists. Existing observations remain visible for context. Static UI review complete for this pass; physical acceptance and remaining limitations tracked for stabilization.

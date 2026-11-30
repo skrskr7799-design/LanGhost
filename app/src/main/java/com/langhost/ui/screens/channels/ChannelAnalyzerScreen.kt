@@ -74,23 +74,27 @@ fun ChannelAnalyzerScreen(onBack: () -> Unit) {
     }
     val permissionState = rememberMultiplePermissionsState(permissions)
     val elapsed by rememberVisibleClock(monotonic = true)
+    val wallNow by rememberVisibleClock()
+    val fresh = completed && scanTime > 0L && wallNow - scanTime in 0L..300000L
+    val reliable = fresh && !scanning && scanError == null && permissionState.allPermissionsGranted
     val freshNetworks = remember(networks,elapsed) { networks.filter { com.langhost.data.wifiObservationAge(it.observedElapsedMs,elapsed)?.let { age -> age <= 300000 } == true } }
     val advice = remember(freshNetworks, network.channel) { ChannelAnalyzer.analyze(freshNetworks, network.channel) }
     val samples by repo.wifiSignalSamples.collectAsStateWithLifecycle()
     val trustedScope = com.langhost.data.trustedHistoryScope(network)
-    val recommendations = com.langhost.data.wifiRecommendations(freshNetworks,network.bssid, samples.filter { it.scope == trustedScope && it.bssid.equals(network.bssid,true) && elapsed-it.elapsedMs in 0..1800000 },completed && scanTime > 0 && !scanning)
+    val recommendations = com.langhost.data.wifiRecommendations(freshNetworks,network.bssid, samples.filter { it.scope == trustedScope && it.bssid.equals(network.bssid,true) && elapsed-it.elapsedMs in 0..1800000 },reliable)
 
     fun scan() {
+        if (scanning) return
         scanError = null
         if (!permissionState.allPermissionsGranted) {
             permissionState.launchMultiplePermissionRequest()
             return
         }
+        scanning = true
         scope.launch {
-            scanning = true
             try {
                 repo.scanNearbyNetworks()
-                if (repo.nearbyScanTime.value == 0L) scanError = "Android не обновил данные. Текущая оценка может быть устаревшей."
+                if (!repo.nearbyScanCompleted.value || repo.nearbyScanTime.value == 0L) scanError = "Android не обновил данные. Текущая оценка может быть устаревшей."
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: SecurityException) {
@@ -110,7 +114,7 @@ fun ChannelAnalyzerScreen(onBack: () -> Unit) {
     }
     val bandNetworks = freshNetworks.filter { it.frequencyMhz in when(selectedBand) { SpectrumBand.GHZ_24 -> 2400..2500; SpectrumBand.GHZ_5 -> 4900..5899; SpectrumBand.GHZ_6 -> 5900..7200 } }
     val current = bandNetworks.singleOrNull { it.bssid.equals(network.bssid,true) }?.channel ?: -1
-    val usable = completed && scanTime > 0 && !scanning && scanError == null && bandNetworks.isNotEmpty()
+    val usable = reliable && bandNetworks.isNotEmpty()
     val candidate = when (selectedBand) {
         SpectrumBand.GHZ_24 -> advice.best24
         SpectrumBand.GHZ_5 -> advice.best5
@@ -119,7 +123,6 @@ fun ChannelAnalyzerScreen(onBack: () -> Unit) {
     val best = candidate.takeIf { usable }
     val visibleLoads = loads.filter { it.networkCount > 0 || it.channel == best }.sortedBy { it.channel }
     val lastScan = if (scanTime > 0L) SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(scanTime)) else "нет данных"
-    val fresh = completed && scanTime > 0L && System.currentTimeMillis() >= scanTime && System.currentTimeMillis() - scanTime <= 5 * 60 * 1000L
 
     Scaffold(
         topBar = {
