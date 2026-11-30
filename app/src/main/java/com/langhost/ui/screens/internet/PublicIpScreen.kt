@@ -29,7 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,7 +60,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun PublicIpScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsState(initial = AppSettingsData())
+    val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsStateWithLifecycle(initialValue = AppSettingsData(maskNetworkIdentifiers = true))
     var info by remember { mutableStateOf(PublicNetworkInfo()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -149,7 +149,7 @@ private fun RequestPanel(
 ) {
     ContentPanel(modifier = modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(15.dp)) {
-            StatusBadge("EXTERNAL LOOKUP", StatusTone.Info)
+            StatusBadge("ВНЕШНИЙ ЗАПРОС", StatusTone.Info)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(Icons.Default.Public, contentDescription = null, tint = AccentCyan)
                 Text("Определение внешней сети", style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
@@ -194,18 +194,18 @@ private fun NetworkResultPanel(
             Text("Сведения о подключении", style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
             when {
                 loading && info.ip.isBlank() -> {
-                    StatusBadge("WAITING FOR RESPONSE", StatusTone.Info)
+                    StatusBadge("ОЖИДАНИЕ ОТВЕТА", StatusTone.Info)
                     Box(modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = Primary)
                     }
                     Text("Получаем ответ внешнего сервиса…", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                 }
                 !requested -> {
-                    StatusBadge("NO REQUEST YET", StatusTone.Neutral)
+                    StatusBadge("НЕТ ЗАПРОСОВ", StatusTone.Neutral)
                     Text("После запроса здесь появится публичный IP и доступные сведения о внешней сети.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                 }
                 info.ip.isNotBlank() -> {
-                    StatusBadge(if (loading) "REFRESHING" else "DATA RECEIVED", if (loading) StatusTone.Info else StatusTone.Success)
+                    StatusBadge(if (loading) "ОБНОВЛЕНИЕ" else "ДАННЫЕ ПОЛУЧЕНЫ", if (loading) StatusTone.Info else StatusTone.Success)
                     Text("Публичный IP", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
                     Text(
                         PrivacyFormatter.ip(info.ip, maskIdentifiers),
@@ -231,7 +231,7 @@ private fun NetworkResultPanel(
                     }
                 }
                 else -> {
-                    StatusBadge("LOOKUP FAILED", StatusTone.Warning)
+                    StatusBadge("ОШИБКА ЗАПРОСА", StatusTone.Warning)
                     ErrorState(
                         title = "Не удалось получить сведения",
                         description = error ?: "Внешняя служба не вернула данные."

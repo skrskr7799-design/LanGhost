@@ -33,7 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.Job
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,19 +66,29 @@ import java.net.InetAddress
 fun UtilitiesScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val repository = remember(context) { NetworkRepository.getInstance(context) }
-    val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsState(initial = AppSettingsData())
+    val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsStateWithLifecycle(initialValue = AppSettingsData(maskNetworkIdentifiers = true))
     var host by remember { mutableStateOf("") }
     var result by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var activeOperation by remember { mutableStateOf("") }
     var failed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val route by repository.diagnosticRouteRevision.collectAsState()
+    val route by repository.diagnosticRouteRevision.collectAsStateWithLifecycle()
     var job by remember { mutableStateOf<Job?>(null) }
-    LaunchedEffect(route,appSettings.maskNetworkIdentifiers) { job?.cancel(); job=null; result=""; loading=false; failed=false }
+    var generation by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    fun reset() {
+        generation++
+        job?.cancel()
+        job = null
+        result = ""
+        loading = false
+        failed = false
+    }
+    LaunchedEffect(route, appSettings.maskNetworkIdentifiers) { reset() }
 
     fun execute(operation: String) {
         if (loading || host.isBlank()) return
+        val attempt = ++generation
         val capturedRoute=route
         val target=host.trim()
         val mask=appSettings.maskNetworkIdentifiers
@@ -92,19 +102,19 @@ fun UtilitiesScreen(onBack: () -> Unit) {
                     if (operation == "PING") runPing(target, mask, network)
                     else runDns(target, mask, network)
                 }
-                if(repository.diagnosticRouteRevision.value == capturedRoute) {
+                if(generation == attempt && repository.diagnosticRouteRevision.value == capturedRoute) {
                     result=response
                     failed = !response.startsWith(if(operation=="PING") "TCP-подключение" else "DNS:")
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if(repository.diagnosticRouteRevision.value == capturedRoute) {
+                if(generation == attempt && repository.diagnosticRouteRevision.value == capturedRoute) {
                     result = "Операция завершилась ошибкой. Проверьте адрес и повторите запрос."
                     failed = true
                 }
             } finally {
-                if(repository.diagnosticRouteRevision.value == capturedRoute) loading = false
+                if(generation == attempt && repository.diagnosticRouteRevision.value == capturedRoute) loading = false
             }
         }
     }
@@ -138,12 +148,12 @@ fun UtilitiesScreen(onBack: () -> Unit) {
                 com.langhost.ui.components.NetworkDoctorPanel(repository)
                 if (wide) {
                     Row(horizontalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.fillMaxWidth()) {
-                        ProbePanel(host, { host = it }, loading, { execute("PING") }, { execute("DNS") }, Modifier.weight(0.95f))
-                        ResultPanel(result, loading, activeOperation, failed, { job?.cancel() }, Modifier.weight(1.05f))
+                        ProbePanel(host, { reset(); host = it }, loading, { execute("PING") }, { execute("DNS") }, Modifier.weight(0.95f))
+                        ResultPanel(result, loading, activeOperation, failed, { reset() }, Modifier.weight(1.05f))
                     }
                 } else {
-                    ProbePanel(host, { host = it }, loading, { execute("PING") }, { execute("DNS") })
-                    ResultPanel(result, loading, activeOperation, failed, { job?.cancel() })
+                    ProbePanel(host, { reset(); host = it }, loading, { execute("PING") }, { execute("DNS") })
+                    ResultPanel(result, loading, activeOperation, failed, { reset() })
                 }
                 Text(
                     "TCP-проверка портов 80/443, не ICMP. DNS и TCP используют текущий маршрут Android, включая VPN.",
@@ -226,17 +236,17 @@ private fun ResultPanel(
             Text("Результат проверки", style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
             when {
                 loading -> {
-                    StatusBadge(if (activeOperation == "PING") "PING IN PROGRESS" else "DNS LOOKUP", StatusTone.Info)
+                    StatusBadge(if (activeOperation == "PING") "TCP-ПРОВЕРКА" else "DNS-ЗАПРОС", StatusTone.Info)
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Primary)
                     Text("Ожидаем ответ узла…", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                     TextButton(onClick=onCancel) { Text("Отменить") }
                 }
                 result.isBlank() -> {
-                    StatusBadge("AWAITING INPUT", StatusTone.Neutral)
+                    StatusBadge("ОЖИДАНИЕ ВВОДА", StatusTone.Neutral)
                     Text("Здесь появится результат. Выберите TCP или DNS после ввода адреса.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                 }
                 else -> {
-                    StatusBadge(if (failed) "CHECK NEEDS ATTENTION" else "RESPONSE RECEIVED", if (failed) StatusTone.Warning else StatusTone.Success)
+                    StatusBadge(if (failed) "ПРОВЕРЬТЕ РЕЗУЛЬТАТ" else "ОТВЕТ ПОЛУЧЕН", if (failed) StatusTone.Warning else StatusTone.Success)
                     Text(result, style = TechnicalTypography, color = TextPrimary)
                 }
             }
@@ -287,4 +297,4 @@ private suspend fun runDns(host: String, maskIdentifiers: Boolean, network: Netw
 }
 
 private fun maskHostIfAddress(host: String, enabled: Boolean): String =
-    if (host.count { it == '.' } == 3 || ':' in host) PrivacyFormatter.ip(host, enabled) else host
+    if (enabled) "Скрыто" else host
