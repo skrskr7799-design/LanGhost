@@ -69,10 +69,11 @@ fun PublicIpScreen(onBack: () -> Unit) {
 
     fun refresh() {
         if (loading) return
+        loading = true
+        requested = true
+        error = null
+        info = PublicNetworkInfo()
         scope.launch {
-            loading = true
-            requested = true
-            error = null
             try {
                 val result = PublicIpLookup.fetch()
                 if (result.ip.isBlank()) error = "Сервис не вернул публичный IP. Проверьте подключение и повторите запрос."
@@ -109,7 +110,7 @@ fun PublicIpScreen(onBack: () -> Unit) {
         containerColor = Background
     ) { padding ->
         BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(padding)) {
-            val wide = maxWidth >= 840.dp
+            val wide = maxWidth >= 680.dp
             Column(
                 modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = if (wide) 28.dp else 18.dp, vertical = 22.dp),
                 verticalArrangement = Arrangement.spacedBy(22.dp)
@@ -162,7 +163,7 @@ private fun RequestPanel(
                 onClick = onRefresh,
                 enabled = !loading,
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
+                shape = LanGhostShapes.control,
                 colors = ButtonDefaults.buttonColors(containerColor = Primary)
             ) {
                 if (loading) {
@@ -212,10 +213,10 @@ private fun NetworkResultPanel(
                         color = Primary
                     )
                     HorizontalDivider(color = Divider)
-                    NetworkInfoRow("Провайдер", info.isp.ifBlank { info.org.ifBlank { "—" } })
-                    NetworkInfoRow("Страна", info.country.ifBlank { "—" })
-                    NetworkInfoRow("Регион", info.region.ifBlank { "—" })
-                    NetworkInfoRow("Город", info.city.ifBlank { "—" })
+                    NetworkInfoRow("Провайдер", if(maskIdentifiers) "Скрыто" else info.isp.ifBlank { info.org.ifBlank { "—" } })
+                    NetworkInfoRow("Страна", if(maskIdentifiers) "Скрыто" else info.country.ifBlank { "—" })
+                    NetworkInfoRow("Регион", if(maskIdentifiers) "Скрыто" else info.region.ifBlank { "—" })
+                    NetworkInfoRow("Город", if(maskIdentifiers) "Скрыто" else info.city.ifBlank { "—" })
                     if (error != null) {
                         ErrorState(
                             title = "Обновление не завершено",

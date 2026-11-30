@@ -412,6 +412,7 @@ private fun TopologyGraph(
 ) {
     val nodes = remember(gateway, devices) { (listOfNotNull(gateway) + devices).distinctBy { it.stableId } }
     val keys = nodes.map { it.stableId }
+    val currentNodes by androidx.compose.runtime.rememberUpdatedState(nodes)
     var zoom by remember(keys) { mutableStateOf(1f) }
     var pan by remember(keys) { mutableStateOf(Offset.Zero) }
     var selectedId by remember(keys) { mutableStateOf<String?>(null) }
@@ -424,7 +425,7 @@ private fun TopologyGraph(
                 TextButton(onClick = { zoom = (zoom / 1.25f).coerceIn(0.5f, 4f) }) { Text("−") }
                 Text("${(zoom * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
                 TextButton(onClick = { zoom = (zoom * 1.25f).coerceIn(0.5f, 4f) }) { Text("+") }
-                TextButton(onClick = { zoom = 1f; pan = Offset.Zero }) { Text("Сброс") }
+                TextButton(onClick = { zoom = 1f; pan = Offset.Zero; selectedId = null }) { Text("Сброс") }
             }
             Canvas(
                 modifier = Modifier.fillMaxWidth().height(380.dp).clipToBounds()
@@ -441,7 +442,7 @@ private fun TopologyGraph(
                     .pointerInput(keys) {
                         detectTapGestures { tap ->
                             val center = Offset(size.width / 2f, size.height / 2f)
-                            val positions = topologyPositions(nodes, 104.dp.toPx())
+                            val positions = topologyPositions(currentNodes, 104.dp.toPx())
                             val nearest = positions.minByOrNull { (_, point) -> (center + pan + point * zoom - tap).getDistance() }
                             selectedId = nearest?.takeIf { (center + pan + it.value * zoom - tap).getDistance() <= 24.dp.toPx() * zoom.coerceAtLeast(0.75f) }?.key
                         }

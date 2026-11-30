@@ -62,7 +62,7 @@ internal fun GhostRadar(devices:List<Device>,scanning:Boolean,mask:Boolean,onDev
                 for(f in listOf(.4f,.7f,1f)) drawCircle(Border,r*f,style=androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
                 nodes.forEachIndexed { i,_ ->
                     val a=2*PI*i/nodes.size-PI/2
-                    drawLine(TextSecondary.copy(alpha=.5f),center,center+Offset((cos(a)*r).toFloat(),(sin(a)*r).toFloat()),strokeWidth=1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(5f,5f)))
+                    drawLine(TextSecondary.copy(alpha=.5f),center,center+Offset((cos(a)*r).toFloat(),(sin(a)*r).toFloat()),strokeWidth=1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(),5.dp.toPx())))
                 }
                 if(scanning && r>0f) {
                     drawArc(Primary.copy(alpha=.15f),angle-55f,55f,true,topLeft=center-Offset(r,r),size=Size(r*2,r*2))
@@ -74,7 +74,7 @@ internal fun GhostRadar(devices:List<Device>,scanning:Boolean,mask:Boolean,onDev
             }
             nodes.forEachIndexed { i,device ->
                 val a=2*PI*i/nodes.size-PI/2
-                Box(Modifier.offset((cos(a)*radius).toFloat().dp,(sin(a)*radius).toFloat().dp).size(48.dp).background(Brush.verticalGradient(listOf(SurfaceElevated,Surface)),CircleShape).border(1.dp,TextSecondary.copy(alpha=.65f),CircleShape).semantics { stateDescription=if(device.isOnline) "Недавно подтверждено" else "Доступность не подтверждена" }.clickable { onDevice(device.ip) },contentAlignment=Alignment.Center) {
+                Box(Modifier.absoluteOffset((cos(a)*radius).toFloat().dp,(sin(a)*radius).toFloat().dp).size(48.dp).background(Brush.verticalGradient(listOf(SurfaceElevated,Surface)),CircleShape).border(1.dp,TextSecondary.copy(alpha=.65f),CircleShape).semantics { stateDescription=if(device.isOnline) "Недавно подтверждено" else "Доступность не подтверждена" }.clickable { onDevice(device.ip) },contentAlignment=Alignment.Center) {
                     val icon=when(device.deviceType) {
                         DeviceType.PHONE,DeviceType.TABLET -> Icons.Default.Smartphone
                         DeviceType.PC,DeviceType.LAPTOP -> Icons.Default.Computer

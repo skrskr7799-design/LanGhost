@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.langhost.ui.theme.AccentCyan
+import com.langhost.ui.theme.LanGhostShapes
 import com.langhost.ui.theme.AmbientBlue
 import com.langhost.ui.theme.Border
 import com.langhost.ui.theme.Danger
@@ -65,7 +66,7 @@ fun PageHeading(
             Text(
                 text = eyebrow.uppercase(),
                 style = MaterialTheme.typography.labelSmall,
-                color = AccentCyan
+                color = Primary
             )
         }
         Text(
@@ -100,10 +101,13 @@ fun SectionHeading(
     ) {
         Text(
             text = title,
-            modifier = Modifier.semantics { heading() },
+            modifier = Modifier.weight(1f).semantics { heading() },
             style = MaterialTheme.typography.titleLarge,
             color = TextPrimary
         )
+        if (!actionLabel.isNullOrBlank() && onAction == null) {
+            Text(actionLabel, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+        }
         if (!actionLabel.isNullOrBlank() && onAction != null) {
             TextButton(onClick = onAction) {
                 Text(actionLabel, color = Primary)
@@ -142,7 +146,7 @@ fun StatusBadge(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = tint,
-            maxLines = 1
+            maxLines = 2
         )
     }
 }
@@ -159,14 +163,14 @@ fun MetricTile(
         modifier = modifier,
         color = PanelColor,
         contentColor = TextPrimary,
-        shape = RoundedCornerShape(18.dp),
+        shape = LanGhostShapes.card,
         border = BorderStroke(1.dp, Border.copy(alpha = 0.78f))
     ) {
         Column(
             modifier = Modifier
                 .background(
                     Brush.linearGradient(listOf(SurfaceHighlight.copy(alpha = 0.32f), PanelColor)),
-                    RoundedCornerShape(18.dp)
+                    LanGhostShapes.card
                 )
                 .padding(horizontal = 16.dp, vertical = 15.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp)
@@ -204,14 +208,14 @@ fun ContentPanel(
         modifier = modifier.fillMaxWidth(),
         color = PanelColor,
         contentColor = TextPrimary,
-        shape = RoundedCornerShape(22.dp),
+        shape = LanGhostShapes.panel,
         border = BorderStroke(1.dp, Border.copy(alpha = 0.72f))
     ) {
         Box(
             modifier = Modifier
                 .background(
                     Brush.linearGradient(listOf(SurfaceHighlight.copy(alpha = 0.34f), PanelColor)),
-                    RoundedCornerShape(22.dp)
+                    LanGhostShapes.panel
                 )
                 .padding(18.dp)
         ) {
@@ -238,7 +242,7 @@ fun EmptyState(
     ) {
         MaterialSurface(
             color = SurfaceElevated,
-            shape = RoundedCornerShape(20.dp),
+            shape = LanGhostShapes.card,
             border = BorderStroke(1.dp, Border.copy(alpha = 0.7f))
         ) {
             Box(
