@@ -17,7 +17,7 @@ import com.langhost.data.model.BaselineComparison
 
 /** Private app-local database; no exports or user notes are stored here. */
 internal class NetworkHistoryStore(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "network_history.db", null, 3) {
+    SQLiteOpenHelper(context.applicationContext, "network_history.db", null, 4) {
     private val appContext = context.applicationContext
 
     override fun onConfigure(db: SQLiteDatabase) {
@@ -29,6 +29,7 @@ internal class NetworkHistoryStore(context: Context) :
         executeAsset(db, "network_history_v1.sql")
         executeAsset(db, "network_history_v2.sql")
         executeAsset(db, "network_history_v3.sql")
+        executeAsset(db, "network_history_v4.sql")
     }
 
     private fun executeAsset(db: SQLiteDatabase, name: String) {
@@ -37,9 +38,10 @@ internal class NetworkHistoryStore(context: Context) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        require(oldVersion in 1..2 && newVersion == 3) { "Missing history migration $oldVersion -> $newVersion" }
+        require(oldVersion in 1..3 && newVersion == 4) { "Missing history migration $oldVersion -> $newVersion" }
         if (oldVersion == 1) executeAsset(db, "network_history_v2.sql")
-        executeAsset(db, "network_history_v3.sql")
+        if (oldVersion <= 2) executeAsset(db, "network_history_v3.sql")
+        executeAsset(db, "network_history_v4.sql")
     }
 
     @Synchronized
@@ -113,6 +115,8 @@ internal class NetworkHistoryStore(context: Context) :
     }
 
     private fun prune(db: SQLiteDatabase, now: Long) {
+        db.delete("doctor_session", "checked_at < ? OR checked_at > ?", arrayOf((now-HISTORY_RETENTION_MS).toString(),now.toString()))
+        db.execSQL("DELETE FROM doctor_session WHERE id NOT IN (SELECT id FROM doctor_session ORDER BY checked_at DESC,id DESC LIMIT 256)")
         db.delete("scan_session", "finished_at < ? OR finished_at > ?", arrayOf((now - HISTORY_RETENTION_MS).toString(), now.toString()))
         db.execSQL("DELETE FROM scan_session WHERE id NOT IN (SELECT id FROM scan_session ORDER BY finished_at DESC, id DESC LIMIT $MAX_HISTORY_SCANS)")
         db.delete("service_check", "checked_at < ? OR checked_at > ?", arrayOf((now - HISTORY_RETENTION_MS).toString(), now.toString()))
@@ -270,10 +274,51 @@ internal class NetworkHistoryStore(context: Context) :
     }
 
     @Synchronized
+    fun appendDoctor(scope: String, report: com.langhost.data.model.DoctorReport) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val stats = doctorStats(report.gateway)
+            db.insertOrThrow("doctor_session",null,ContentValues().apply {
+                put("scope",scope); put("checked_at",report.checkedAt)
+                put("external_enabled",if(report.externalEnabled) 1 else 0)
+                put("signal_dbm",report.signalDbm)
+                put("gateway_attempted",stats.attempted); put("gateway_responses",stats.responses)
+                put("gateway_timeouts",stats.timeouts); put("gateway_unavailable",stats.unavailable)
+                put("gateway_median_ms",stats.medianMs); put("gateway_spread_ms",stats.spreadMs)
+                put("findings",report.findings.joinToString(","){it.name})
+            })
+            prune(db,System.currentTimeMillis())
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    @Synchronized
+    fun readDoctor(scope: String, now: Long): com.langhost.data.model.DoctorHistory {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            prune(db,now)
+            val rows = db.rawQuery("SELECT checked_at,external_enabled,signal_dbm,gateway_attempted,gateway_responses,gateway_timeouts,gateway_unavailable,gateway_median_ms,gateway_spread_ms,findings FROM doctor_session WHERE scope=? ORDER BY checked_at DESC,id DESC LIMIT 12",arrayOf(scope)).use { c ->
+                buildList {
+                    while(c.moveToNext()) add(com.langhost.data.model.DoctorHistoryEntry(c.getLong(0),c.getInt(1)!=0,
+                        if(c.isNull(2)) null else c.getInt(2),
+                        com.langhost.data.model.DoctorStats(c.getInt(3),c.getInt(4),c.getInt(5),c.getInt(6),
+                            if(c.isNull(7)) null else c.getLong(7),if(c.isNull(8)) null else c.getLong(8)),
+                        c.getString(9).split(',').mapNotNull { runCatching { com.langhost.data.model.DoctorFinding.valueOf(it) }.getOrNull() }))
+                }
+            }
+            db.setTransactionSuccessful()
+            return com.langhost.data.model.DoctorHistory(true,rows)
+        } finally { db.endTransaction() }
+    }
+
+    @Synchronized
     fun clear() {
         val db = writableDatabase
         db.beginTransaction()
         try {
+            db.delete("doctor_session", null, null)
             db.delete("network_baseline", null, null)
             db.delete("scan_session", null, null)
             db.delete("device_identity", null, null)

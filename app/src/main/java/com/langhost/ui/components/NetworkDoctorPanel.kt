@@ -16,6 +16,9 @@ import kotlinx.coroutines.launch
 fun NetworkDoctorPanel(repository: NetworkRepository) {
     val route by repository.diagnosticRouteRevision.collectAsState()
     val scanning by repository.isScanning.collectAsState()
+    val historyRevision by repository.historyRevision.collectAsState()
+    var history by remember(route) { mutableStateOf(DoctorHistory()) }
+    LaunchedEffect(route,historyRevision) { history = repository.readDoctorHistory() }
     var report by remember(route) { mutableStateOf<DoctorReport?>(null) }
     var stage by remember(route) { mutableStateOf<DoctorStage?>(null) }
     var error by remember(route) { mutableStateOf("") }
@@ -68,6 +71,7 @@ fun NetworkDoctorPanel(repository: NetworkRepository) {
             }
             if (error.isNotBlank()) Text(error,color = Warning,style = MaterialTheme.typography.bodySmall)
             report?.let { DoctorResults(it) }
+            DoctorHistorySection(history)
         }
     }
 }
@@ -82,13 +86,15 @@ private fun DoctorResults(report: DoctorReport) {
         DoctorCheck.UNAVAILABLE -> "Недоступна проверка"
         DoctorCheck.SKIPPED -> "Не проверялось"
     } + (s.latencyMs?.let { " · $it мс" } ?: "")
+    if (report.archiveFailed) Text("Результат получен, но не сохранён в архив.",color = Warning,style = MaterialTheme.typography.bodySmall)
     HorizontalDivider()
     Text("РЕЗУЛЬТАТЫ",color = TextSecondary,style = MaterialTheme.typography.labelMedium)
     Text("Маршрут: ${report.transport.name} · Android Internet: ${when(report.validated) { true -> "подтверждён"; false -> "не подтверждён"; null -> "неизвестно" }}",color = TextPrimary,style = MaterialTheme.typography.bodySmall)
     report.signalDbm?.let { Text("Wi-Fi: $it dBm · PHY: ${report.linkSpeedMbps?.let { speed -> "$speed Мбит/с" } ?: "—"}",color = TextSecondary,style = MaterialTheme.typography.bodySmall) }
-    Text("Шлюз TCP/443: " + if (report.gateway.isEmpty()) "нет применимой проверки" else report.gateway.joinToString(" | ") { sample(it) },color = TextSecondary,style = MaterialTheme.typography.bodySmall)
+    Text("Шлюз TCP/443: " + if (report.gateway.isEmpty()) "нет применимой проверки" else statsText(com.langhost.data.doctorStats(report.gateway)),color = TextSecondary,style = MaterialTheme.typography.bodySmall)
     if (report.externalEnabled) {
-        Text("Внешний TCP: " + if(report.external.isEmpty()) "нет применимого маршрута" else report.external.joinToString(" | ") { sample(it) },color = TextSecondary,style = MaterialTheme.typography.bodySmall)
+        if (report.externalSeries.isEmpty()) Text("Внешний TCP: нет применимого маршрута",color = TextSecondary,style = MaterialTheme.typography.bodySmall)
+        report.externalSeries.forEach { series -> Text("${series.target}: ${statsText(com.langhost.data.doctorStats(series.samples))}",color = TextSecondary,style = MaterialTheme.typography.bodySmall) }
         report.dns.forEachIndexed { index, dns ->
             Text("DNS ${if(index == 0) "example.com" else "example.org"}: ${sample(DoctorSample(dns.status,dns.latencyMs))} · адресов: ${dns.addressCount}",color = TextSecondary,style = MaterialTheme.typography.bodySmall)
         }
@@ -114,4 +120,28 @@ private fun DoctorResults(report: DoctorReport) {
         Text(body,color = TextSecondary,style = MaterialTheme.typography.bodySmall)
     }
     Text("Задержки относятся к TCP/DNS/TLS, не к ICMP ping. PHY-скорость не равна скорости интернета.",color = TextTertiary,style = MaterialTheme.typography.bodySmall)
+}
+
+private fun statsText(stats: DoctorStats): String =
+    "${stats.responses}/${stats.attempted} ответов · тайм-ауты: ${stats.timeouts} · недоступно: ${stats.unavailable}" +
+        (stats.medianMs?.let { " · медиана $it мс" } ?: "") +
+        (stats.spreadMs?.let { " · разброс $it мс" } ?: "")
+
+@Composable
+private fun DoctorHistorySection(history: DoctorHistory) {
+    HorizontalDivider()
+    Text("ИСТОРИЯ ДИАГНОСТИКИ",color = TextSecondary,style = MaterialTheme.typography.labelMedium)
+    if (!history.available) {
+        Text("История доступна только для надёжно идентифицированной сети Wi-Fi; либо архив недоступен.",color = TextTertiary,style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    Text("До 12 последних записей текущей сети. Хранятся до 30 дней, максимум 256 записей для всех сетей.",color = TextTertiary,style = MaterialTheme.typography.bodySmall)
+    if (history.entries.isEmpty()) Text("Пока нет записей.",color = TextSecondary,style = MaterialTheme.typography.bodySmall)
+    history.entries.forEach { entry ->
+        val date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(java.util.Date(entry.checkedAt))
+        Text("$date · ${if(entry.externalEnabled) "с интернетом" else "локально"}",color = TextPrimary,style = MaterialTheme.typography.titleSmall)
+        Text("Шлюз: ${statsText(entry.gateway)} · RSSI: ${entry.signalDbm?.let { "$it dBm" } ?: "—"}",color = TextSecondary,style = MaterialTheme.typography.bodySmall)
+        Text("Выводы: ${entry.findings.size}",color = TextTertiary,style = MaterialTheme.typography.bodySmall)
+    }
+    Text("Разброс — максимум минус минимум измеренных TCP-задержек, не ICMP jitter. История не доказывает непрерывную доступность.",color = TextTertiary,style = MaterialTheme.typography.bodySmall)
 }

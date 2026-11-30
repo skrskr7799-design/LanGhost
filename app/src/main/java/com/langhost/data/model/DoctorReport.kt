@@ -17,5 +17,14 @@ data class DoctorReport(
     val tls: DoctorSample = DoctorSample(DoctorCheck.SKIPPED),
     val externalEnabled: Boolean,
     val findings: List<DoctorFinding> = emptyList(),
-    val checkedAt: Long = System.currentTimeMillis()
+    val checkedAt: Long = System.currentTimeMillis(),
+    val externalSeries: List<DoctorSeries> = emptyList(),
+    val archiveFailed: Boolean = false
 )
+
+data class DoctorSeries(val target: String, val samples: List<DoctorSample>)
+data class DoctorStats(val attempted: Int, val responses: Int, val timeouts: Int, val unavailable: Int,
+                       val medianMs: Long?, val spreadMs: Long?)
+data class DoctorHistoryEntry(val checkedAt: Long, val externalEnabled: Boolean, val signalDbm: Int?,
+                              val gateway: DoctorStats, val findings: List<DoctorFinding>)
+data class DoctorHistory(val available: Boolean = false, val entries: List<DoctorHistoryEntry> = emptyList())

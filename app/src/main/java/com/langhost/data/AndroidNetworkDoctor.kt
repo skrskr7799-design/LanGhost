@@ -11,6 +11,7 @@ import com.langhost.data.model.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.ConnectException
@@ -45,13 +46,24 @@ internal class AndroidNetworkDoctor(private val connectivity: ConnectivityManage
                 }
         } else null
         val gatewaySamples = if (gatewayAddress != null) {
-            (1..3).map {
+            (1..5).map { index ->
+                if (index > 1) delay(150)
                 checkpoint()
                 // A TCP refusal is evidence that a TCP response was received, not an open service.
                 tcp(network,gatewayAddress,443)
             }
         } else emptyList()
         val externalSamples = mutableListOf<DoctorSample>()
+        val series = mutableListOf<DoctorSeries>()
+        suspend fun measure(label: String, address: InetAddress) {
+            val samples = (1..3).map { index ->
+                if (index > 1) delay(150)
+                checkpoint()
+                tcp(network,address,443)
+            }
+            series += DoctorSeries(label,samples)
+            externalSamples += samples
+        }
         val dns = mutableListOf<DoctorDns>()
         var tls = DoctorSample(DoctorCheck.SKIPPED)
         if (external) {
@@ -59,11 +71,11 @@ internal class AndroidNetworkDoctor(private val connectivity: ConnectivityManage
             // Fixed numeric destinations; no DNS dependency. Only families with a default route.
             val routes = link?.routes.orEmpty()
             if (routes.any { it.isDefaultRoute && it.destination.address is Inet4Address }) {
-                checkpoint(); externalSamples += tcp(network,InetAddress.getByAddress(byteArrayOf(1,1,1,1)),443)
-                checkpoint(); externalSamples += tcp(network,InetAddress.getByAddress(byteArrayOf(8,8,8,8)),443)
+                measure("Cloudflare IPv4",InetAddress.getByAddress(byteArrayOf(1,1,1,1)))
+                measure("Google IPv4",InetAddress.getByAddress(byteArrayOf(8,8,8,8)))
             }
             if (routes.any { it.isDefaultRoute && it.destination.address is Inet6Address }) {
-                checkpoint(); externalSamples += tcp(network,InetAddress.getByName("2606:4700:4700::1111"),443)
+                measure("Cloudflare IPv6",InetAddress.getByName("2606:4700:4700::1111"))
             }
             progress(DoctorStage.DNS)
             var tlsAddresses = emptyList<InetAddress>()
@@ -87,7 +99,7 @@ internal class AndroidNetworkDoctor(private val connectivity: ConnectivityManage
             caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
             gatewaySamples,externalSamples,dns,tls,external)
         progress(DoctorStage.COMPLETE)
-        return report.copy(findings = doctorFindings(report))
+        return report.copy(findings = doctorFindings(report),externalSeries = series)
     }
 
     private fun elapsed(start: Long): Long = ((System.nanoTime()-start)/1_000_000).coerceAtLeast(0)

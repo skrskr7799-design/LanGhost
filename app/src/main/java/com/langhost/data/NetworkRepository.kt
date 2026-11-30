@@ -780,14 +780,34 @@ class NetworkRepository(context: Context) {
             result
         }
 
+    suspend fun readDoctorHistory(): com.langhost.data.model.DoctorHistory = withContext(Dispatchers.IO) {
+        val revision = diagnosticRouteRevision.value
+        val scope = trustedHistoryScope(_networkInfo.value) ?: return@withContext com.langhost.data.model.DoctorHistory()
+        val result = try { historyStore.readDoctor(scope,System.currentTimeMillis()) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { com.langhost.data.model.DoctorHistory() }
+        if (revision == diagnosticRouteRevision.value && scope == trustedHistoryScope(_networkInfo.value)) result
+        else com.langhost.data.model.DoctorHistory()
+    }
+
     suspend fun runNetworkDoctor(external: Boolean, progress: (com.langhost.data.model.DoctorStage) -> Unit): com.langhost.data.model.DoctorReport? =
         withContext(Dispatchers.IO + captureScanRoute()) {
             if (!scanMutex.tryLock()) return@withContext null
             try {
                 val network = requireScanNetwork()
                 val info = _networkInfo.value
-                AndroidNetworkDoctor(connectivityManager).run(network,info,external,
+                val report = AndroidNetworkDoctor(connectivityManager).run(network,info,external,
                     checkpoint = { refreshNetworkInfo(); requireScanNetwork(); Unit }, progress = progress)
+                requireScanNetwork()
+                val scope = trustedHistoryScope(info)
+                if (scope == null || trustedHistoryScope(_networkInfo.value) != scope) report
+                else try {
+                    historyStore.appendDoctor(scope,report)
+                    _historyRevision.update { it + 1 }
+                    requireScanNetwork()
+                    report
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { report.copy(archiveFailed = true) }
             } finally { scanMutex.unlock() }
         }
 
