@@ -590,11 +590,13 @@ class NetworkRepository(context: Context) {
     suspend fun clearNetworkHistory(): Boolean = withContext(Dispatchers.IO) {
         if (!scanMutex.tryLock()) return@withContext false
         try {
+            // Clear acknowledgements first: a failed preference write must not leave old
+            // acknowledgements attached to a newly emptied history.
+            if (!DriftAcknowledgements(appContext).clear()) return@withContext false
             historyStore.clear()
-            val acknowledgementsCleared = DriftAcknowledgements(appContext).clear()
             historyWriteFailureScope = null
             _historyRevision.update { it + 1 }
-            acknowledgementsCleared
+            true
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { false }
         finally { scanMutex.unlock() }

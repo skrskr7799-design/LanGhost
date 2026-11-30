@@ -21,3 +21,7 @@ Text/image report names are generic when masked; image palette aligned, compress
 ## LG-10A.1C — first pass
 
 Reviewed SQL assets v1–v6 and SQLiteOpenHelper upgrade paths. Foreign keys enabled; append/read/clear transactions and synchronized store methods present. Added explicit identity scope assertion inside append transaction, common retention pruning for TCP audit writes and global TCP session cap during prune, explicit service_check deletion on clear. No schema version change. Migration execution, cross-scope regression and acknowledgement consistency tests remain pending. Baselines intentionally retained independently until removal/clear.
+
+## LG-10A.1C — second pass
+
+Added Python SQLite regression coverage for all five upgrade paths to v6, integrity/foreign key checks and clear cascades. CI already discovers test_*.py. Clear acknowledgements before database clear; abort on preference failure. This is intentionally not a cross-store atomic transaction: if SQLite clear fails, acknowledgements may be lost but stale acknowledgements cannot survive successful history clear. Android instrumentation still pending.
