@@ -2,6 +2,7 @@ package com.langhost.ui.theme
 
 import android.app.Activity
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
@@ -27,15 +28,22 @@ private val DarkColorScheme = darkColorScheme(
     onSurfaceVariant = TextSecondary,
     outline = Border,
     outlineVariant = Divider,
-    error = Danger
+    error = Danger,
+    onError = Background,
+    primaryContainer = SurfaceHighlight,
+    onPrimaryContainer = TextPrimary,
+    secondaryContainer = SurfaceElevated,
+    onSecondaryContainer = TextPrimary,
+    tertiaryContainer = SurfaceElevated,
+    onTertiaryContainer = AccentCyan
 )
 
 private val LanGhostMaterialShapes = Shapes(
     extraSmall = RoundedCornerShape(7.dp),
-    small = RoundedCornerShape(11.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    small = LanGhostShapes.control,
+    medium = LanGhostShapes.card,
+    large = LanGhostShapes.panel,
+    extraLarge = LanGhostShapes.hero
 )
 
 @Composable

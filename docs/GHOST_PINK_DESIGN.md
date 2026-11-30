@@ -22,3 +22,5 @@ LG-08.6A: security findings moved ahead of historical drift, branded posture and
 LG-08.6B: operations hub, TCP/DNS and WoL chamfered controls, adaptive width, technical result typography, cancellation and route/privacy invalidation of utility results, positive result classification. Existing probes only; no traceroute added. Physical validation pending.
 
 LG-08.6C: settings and profile chamfered cards, adaptive width, actual installed version, accurate monitoring cadence wording, no legacy numeric security score in settings export, SSID masking in reports and profile UI, history panel styling. Physical validation pending.
+
+LG-08.7A: bundled Manrope and JetBrains Mono variable fonts from google/fonts, original Git blob hashes preserved, OFL notices packaged in assets/licenses. Global Material shapes use shared chamfer tokens; semantic container colors and secondary text contrast improved. Font source blobs: 75274da58537d6123b14f2cd0c355ad4681fc2b3 and aa310be8b717fe3774f9444dd89d5f4101cc6d10. Runtime font rendering and accessibility remain to be tested.

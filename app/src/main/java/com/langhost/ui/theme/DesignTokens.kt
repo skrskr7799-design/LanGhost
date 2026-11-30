@@ -16,7 +16,7 @@ object LanGhostSpacing {
 }
 
 object LanGhostShapes {
-    val control = RoundedCornerShape(12.dp)
+    val control = CutCornerShape(8.dp)
     val card = CutCornerShape(10.dp)
     val panel = CutCornerShape(12.dp)
     val hero = CutCornerShape(16.dp)
