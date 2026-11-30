@@ -17,3 +17,7 @@ Masked text/CSV exports omit free-form hostnames, notes, vendor, OS and nickname
 ## LG-10A.1B — second pass
 
 Text/image report names are generic when masked; image palette aligned, compression failure handled and bitmap recycled after write. Settings getOnce fallback masks identifiers. Lock settings read failure stays locked and displays error instead of indefinite spinner. Manifest explicitly disables backup and cleartext, FileProvider and scan receiver non-exported. Physical biometric, widget and privacy acceptance pending; UI initial settings defaults remain to audit.
+
+## LG-10A.1C — first pass
+
+Reviewed SQL assets v1–v6 and SQLiteOpenHelper upgrade paths. Foreign keys enabled; append/read/clear transactions and synchronized store methods present. Added explicit identity scope assertion inside append transaction, common retention pruning for TCP audit writes and global TCP session cap during prune, explicit service_check deletion on clear. No schema version change. Migration execution, cross-scope regression and acknowledgement consistency tests remain pending. Baselines intentionally retained independently until removal/clear.

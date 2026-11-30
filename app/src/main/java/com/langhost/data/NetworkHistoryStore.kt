@@ -95,6 +95,9 @@ internal class NetworkHistoryStore(context: Context) :
                         put("id", identity); put("scope", batch.scope)
                         put("first_seen", endpoint.observedAt); put("last_seen", endpoint.observedAt)
                     }, SQLiteDatabase.CONFLICT_IGNORE)
+                    check(db.rawQuery("SELECT 1 FROM device_identity WHERE id=? AND scope=?", arrayOf(identity, batch.scope)).use { it.moveToFirst() }) {
+                        "History identity scope mismatch"
+                    }
                     db.execSQL("UPDATE device_identity SET first_seen = MIN(first_seen, ?), last_seen = MAX(last_seen, ?) WHERE id = ? AND scope = ?",
                         arrayOf(endpoint.observedAt, endpoint.observedAt, identity, batch.scope))
                 }
@@ -120,6 +123,7 @@ internal class NetworkHistoryStore(context: Context) :
 
     private fun prune(db: SQLiteDatabase, now: Long) {
         db.delete("tcp_audit", "checked_at < ? OR checked_at > ?", arrayOf((now-HISTORY_RETENTION_MS).toString(),now.toString()))
+        db.execSQL("DELETE FROM tcp_audit WHERE id NOT IN (SELECT id FROM tcp_audit ORDER BY checked_at DESC,id DESC LIMIT 64)")
         db.delete("doctor_session", "checked_at < ? OR checked_at > ?", arrayOf((now-HISTORY_RETENTION_MS).toString(),now.toString()))
         db.execSQL("DELETE FROM doctor_session WHERE id NOT IN (SELECT id FROM doctor_session ORDER BY checked_at DESC,id DESC LIMIT 256)")
         db.delete("scan_session", "finished_at < ? OR finished_at > ?", arrayOf((now - HISTORY_RETENTION_MS).toString(), now.toString()))
@@ -339,7 +343,7 @@ internal class NetworkHistoryStore(context: Context) :
         val db = writableDatabase
         db.beginTransaction()
         try {
-            db.delete("tcp_audit","checked_at < ? OR checked_at > ?",arrayOf((at-HISTORY_RETENTION_MS).toString(),at.toString()))
+            prune(db, at)
             val previous = db.rawQuery("SELECT id FROM tcp_audit WHERE scope=? ORDER BY checked_at DESC,id DESC LIMIT 1",arrayOf(scope)).use { if(it.moveToFirst()) it.getLong(0) else null }
             val id = db.insertOrThrow("tcp_audit",null,ContentValues().apply { put("scope",scope); put("checked_at",at) })
             devices.filter { it.networkScope == scope }.groupBy { archivedIdentity(it) }.entries.sortedBy { it.key.orEmpty() }.take(1024).forEach { (identity, rows) ->
@@ -372,6 +376,7 @@ internal class NetworkHistoryStore(context: Context) :
             db.delete("tcp_audit", null, null)
             db.delete("doctor_session", null, null)
             db.delete("network_baseline", null, null)
+            db.delete("service_check", null, null)
             db.delete("scan_session", null, null)
             db.delete("device_identity", null, null)
             db.setTransactionSuccessful()
