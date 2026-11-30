@@ -633,8 +633,10 @@ class NetworkRepository(context: Context) {
                 !coverageFresh
             ) return@withContext 0
 
+            val observedAt = _lastScanTime.value
             val targets = _devices.value.filter {
-                it.networkScope == scanScope && it.isOnline && !it.isLocalDevice
+                it.networkScope == scanScope && it.isOnline && !it.isLocalDevice &&
+                    it.lastSeen == observedAt && it.lastConfirmedOnline == observedAt
             }
             val scanned = HostDiscovery.mapBounded(
                 items = targets,
@@ -675,7 +677,7 @@ class NetworkRepository(context: Context) {
                 _securityPortsScanTime.value = System.currentTimeMillis()
                 auditedPortCount = scanned.sumOf { it.auditedPorts.size }
             }
-            if (committed && trustedHistoryScope(_networkInfo.value) == scanScope) {
+            if (committed && scanned.isNotEmpty() && trustedHistoryScope(_networkInfo.value) == scanScope) {
                 try {
                     historyStore.appendTcpAudit(scanScope,_securityPortsScanTime.value,scanned)
                     _historyRevision.update { it + 1 }

@@ -132,3 +132,6 @@ Explicit reversible acknowledgement of a baseline MAC token, scoped local storag
 
 ## LG-06.3B — TCP audit history
 SQLite v6 retains dedicated audit outcomes and explicit CLOSED→OPEN transitions for same scoped MAC token, address and port in consecutive audits. Bounded to 64 sessions and 30-day query window; no vulnerability attribution. UI history independent of acknowledgement. No agent or APK.
+
+## LG-06.4 — release hardening
+Dedicated TCP audit targets must be positively confirmed in the latest inventory; no retained stale endpoint targets. Empty audits not archived. TCP history pruned on general history maintenance, bounded per session. SQLite v1–v6 migration, scope and cascade tests. Physical Android migration, route races and MAC spoofing limitations remain release validation items.

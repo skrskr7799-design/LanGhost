@@ -119,6 +119,7 @@ internal class NetworkHistoryStore(context: Context) :
     }
 
     private fun prune(db: SQLiteDatabase, now: Long) {
+        db.delete("tcp_audit", "checked_at < ? OR checked_at > ?", arrayOf((now-HISTORY_RETENTION_MS).toString(),now.toString()))
         db.delete("doctor_session", "checked_at < ? OR checked_at > ?", arrayOf((now-HISTORY_RETENTION_MS).toString(),now.toString()))
         db.execSQL("DELETE FROM doctor_session WHERE id NOT IN (SELECT id FROM doctor_session ORDER BY checked_at DESC,id DESC LIMIT 256)")
         db.delete("scan_session", "finished_at < ? OR finished_at > ?", arrayOf((now - HISTORY_RETENTION_MS).toString(), now.toString()))
@@ -341,10 +342,10 @@ internal class NetworkHistoryStore(context: Context) :
             db.delete("tcp_audit","checked_at < ? OR checked_at > ?",arrayOf((at-HISTORY_RETENTION_MS).toString(),at.toString()))
             val previous = db.rawQuery("SELECT id FROM tcp_audit WHERE scope=? ORDER BY checked_at DESC,id DESC LIMIT 1",arrayOf(scope)).use { if(it.moveToFirst()) it.getLong(0) else null }
             val id = db.insertOrThrow("tcp_audit",null,ContentValues().apply { put("scope",scope); put("checked_at",at) })
-            devices.filter { it.networkScope == scope }.groupBy { archivedIdentity(it) }.forEach { (identity, rows) ->
+            devices.filter { it.networkScope == scope }.groupBy { archivedIdentity(it) }.entries.sortedBy { it.key.orEmpty() }.take(1024).forEach { (identity, rows) ->
                 val device = rows.singleOrNull() ?: return@forEach
                 if(identity == null) return@forEach
-                device.auditedPortResults.groupBy { it.port }.values.mapNotNull { it.singleOrNull() }.forEach { result ->
+                device.auditedPortResults.filter { it.port in 1..65535 }.groupBy { it.port }.values.mapNotNull { it.singleOrNull() }.sortedBy { it.port }.take(64).forEach { result ->
                     val prior = previous?.let { old -> db.rawQuery("SELECT status FROM tcp_observation WHERE audit_id=? AND identity=? AND address=? AND port=?",arrayOf(old.toString(),identity,device.ip,result.port.toString())).use { if(it.moveToFirst()) it.getString(0) else null } }
                     db.insertOrThrow("tcp_observation",null,ContentValues().apply {
                         put("audit_id",id); put("identity",identity); put("address",device.ip); put("port",result.port); put("status",result.status.name)
