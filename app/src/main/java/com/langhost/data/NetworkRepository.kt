@@ -512,6 +512,26 @@ class NetworkRepository(context: Context) {
         if (trustedHistoryScope(_networkInfo.value) == scope) result else com.langhost.data.model.DeviceHistory()
     }
 
+    suspend fun changeNetworkBaseline(expectedScope: String, expectedScanTime: Long, remove: Boolean):
+        com.langhost.data.model.BaselineAction = withContext(Dispatchers.IO) {
+        val unavailable = com.langhost.data.model.BaselineAction.UNAVAILABLE
+        if (!scanMutex.tryLock()) return@withContext unavailable
+        try {
+            refreshNetworkInfo()
+            if (trustedHistoryScope(_networkInfo.value) != expectedScope) return@withContext unavailable
+            val action = if (remove) historyStore.removeBaseline(expectedScope)
+                else {
+                    if (expectedScanTime <= 0L || expectedScanTime != _lastScanTime.value || historyWriteFailureScope == expectedScope)
+                        return@withContext com.langhost.data.model.BaselineAction.NO_FRESH_SCAN
+                    historyStore.saveBaseline(expectedScope, expectedScanTime, System.currentTimeMillis())
+                }
+            _historyRevision.update { it + 1 }
+            if (trustedHistoryScope(_networkInfo.value) == expectedScope) action else unavailable
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { unavailable }
+        finally { scanMutex.unlock() }
+    }
+
     suspend fun clearNetworkHistory(): Boolean = withContext(Dispatchers.IO) {
         if (!scanMutex.tryLock()) return@withContext false
         try {

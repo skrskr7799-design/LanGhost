@@ -12,10 +12,12 @@ import com.langhost.data.model.DeviceHistoryObservation
 import com.langhost.data.model.DeviceServiceCheck
 import com.langhost.data.model.HistoryEvent
 import com.langhost.data.model.HistoryEventKind
+import com.langhost.data.model.BaselineAction
+import com.langhost.data.model.BaselineComparison
 
 /** Private app-local database; no exports or user notes are stored here. */
 internal class NetworkHistoryStore(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "network_history.db", null, 2) {
+    SQLiteOpenHelper(context.applicationContext, "network_history.db", null, 3) {
     private val appContext = context.applicationContext
 
     override fun onConfigure(db: SQLiteDatabase) {
@@ -26,6 +28,7 @@ internal class NetworkHistoryStore(context: Context) :
     override fun onCreate(db: SQLiteDatabase) {
         executeAsset(db, "network_history_v1.sql")
         executeAsset(db, "network_history_v2.sql")
+        executeAsset(db, "network_history_v3.sql")
     }
 
     private fun executeAsset(db: SQLiteDatabase, name: String) {
@@ -34,8 +37,9 @@ internal class NetworkHistoryStore(context: Context) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion == 1 && newVersion == 2) executeAsset(db, "network_history_v2.sql")
-        else error("Missing history migration $oldVersion -> $newVersion")
+        require(oldVersion in 1..2 && newVersion == 3) { "Missing history migration $oldVersion -> $newVersion" }
+        if (oldVersion == 1) executeAsset(db, "network_history_v2.sql")
+        executeAsset(db, "network_history_v3.sql")
     }
 
     @Synchronized
@@ -77,6 +81,7 @@ internal class NetworkHistoryStore(context: Context) :
                 put("confirmed_ipv6", ipv6.count { it.confirmed })
                 put("partial", if (batch.coverage.truncated) 1 else 0)
                 put("truncated_observations", if (batch.truncated) 1 else 0)
+                put("dns_sd_status", batch.coverage.dnsSdStatus.name)
             })
             batch.endpoints.forEach { endpoint ->
                 endpoint.identityId?.let { identity ->
@@ -132,10 +137,83 @@ internal class NetworkHistoryStore(context: Context) :
             fun count(sql: String): Int = db.rawQuery(sql, arrayOf(scope)).use { if (it.moveToFirst()) it.getInt(0) else 0 }
             val result = NetworkHistory(HistoryStatus.READY, scans,
                 count("SELECT COUNT(*) FROM device_identity WHERE scope = ?"),
-                count("SELECT COUNT(*) FROM scan_session WHERE scope = ?"), events = readEvents(db, scope, null))
+                count("SELECT COUNT(*) FROM scan_session WHERE scope = ?"), events = readEvents(db, scope, null), baseline = readBaseline(db, scope))
             db.setTransactionSuccessful()
             return result
         } finally { db.endTransaction() }
+    }
+
+    private data class ScanReference(val id: Long, val finishedAt: Long, val partial: Boolean, val dnsStatus: String)
+
+    private fun latestScan(db: SQLiteDatabase, scope: String): ScanReference? =
+        db.rawQuery("SELECT id,finished_at,partial,truncated_observations,dns_sd_status FROM scan_session WHERE scope=? ORDER BY finished_at DESC,id DESC LIMIT 1", arrayOf(scope)).use {
+            if (!it.moveToFirst()) null else ScanReference(it.getLong(0),it.getLong(1),it.getInt(2)!=0 || it.getInt(3)!=0,it.getString(4))
+        }
+
+    private fun scanEndpoints(db: SQLiteDatabase, scanId: Long): Map<String, BaselineEndpoint> =
+        baselineEndpoints(db.rawQuery("SELECT family,address,identity_id,observed_at,evidence,confirmed,type_hint,service_types FROM endpoint_observation WHERE scan_id=? AND family=4 AND identity_id IS NOT NULL", arrayOf(scanId.toString())).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(ArchivedEndpoint(cursor.getInt(0),cursor.getString(1),cursor.getString(2),
+                    cursor.getLong(3),cursor.getString(4),cursor.getInt(5)!=0,cursor.getString(6),
+                    cursor.getString(7).split(',').filter { it.isNotBlank() }))
+            }
+        })
+
+    private fun readBaseline(db: SQLiteDatabase, scope: String): BaselineComparison? {
+        data class Meta(val capturedAt: Long, val sourceAt: Long, val partial: Boolean, val dnsStatus: String)
+        val meta = db.rawQuery("SELECT captured_at,source_finished_at,partial,dns_sd_status FROM network_baseline WHERE scope=?",arrayOf(scope)).use {
+            if (!it.moveToFirst()) null else Meta(it.getLong(0),it.getLong(1),it.getInt(2)!=0,it.getString(3))
+        } ?: return null
+        val baseline = db.rawQuery("SELECT identity_id,address,service_types FROM baseline_endpoint WHERE scope=?",arrayOf(scope)).use { cursor ->
+            buildMap { while (cursor.moveToNext()) {
+                val id = cursor.getString(0)
+                put(id,BaselineEndpoint(id,cursor.getString(1),cursor.getString(2).split(',').filter { it.isNotBlank() }.toSet()))
+            } }
+        }
+        val latest = latestScan(db,scope)?.takeIf { it.finishedAt >= meta.sourceAt }
+        if (latest == null) return BaselineComparison(meta.capturedAt,null,meta.partial,true,baseline.size,0,emptyList(),0)
+        val current = scanEndpoints(db,latest.id)
+        val usableDns = setOf("RESPONDED","NO_RESPONSES")
+        val changes = compareBaseline(baseline,current,meta.dnsStatus in usableDns && latest.dnsStatus in usableDns,meta.partial)
+        return BaselineComparison(meta.capturedAt,latest.finishedAt,meta.partial,latest.partial,baseline.size,current.size,changes.take(30),changes.size)
+    }
+
+    @Synchronized
+    fun saveBaseline(scope: String, expectedObservedAt: Long, now: Long): BaselineAction {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            prune(db,now)
+            val latest = latestScan(db,scope) ?: return BaselineAction.NO_FRESH_SCAN
+            if (now - latest.finishedAt !in 0..BASELINE_FRESHNESS_MS) return BaselineAction.NO_FRESH_SCAN
+            val observed = db.rawQuery("SELECT 1 FROM endpoint_observation WHERE scan_id=? AND observed_at=? LIMIT 1",
+                arrayOf(latest.id.toString(),expectedObservedAt.toString())).use { it.moveToFirst() }
+            if (!observed) return BaselineAction.NO_FRESH_SCAN
+            val endpoints = scanEndpoints(db,latest.id)
+            if (endpoints.isEmpty()) return BaselineAction.NO_FRESH_SCAN
+            val exists = db.rawQuery("SELECT 1 FROM network_baseline WHERE scope=?",arrayOf(scope)).use { it.moveToFirst() }
+            val count = db.rawQuery("SELECT COUNT(*) FROM network_baseline",null).use { it.moveToFirst(); it.getInt(0) }
+            if (!exists && count >= MAX_BASELINE_NETWORKS) return BaselineAction.LIMIT_REACHED
+            db.delete("network_baseline","scope=?",arrayOf(scope))
+            db.insertOrThrow("network_baseline",null,ContentValues().apply {
+                put("scope",scope); put("captured_at",now); put("source_finished_at",latest.finishedAt)
+                put("partial",if (latest.partial) 1 else 0); put("dns_sd_status",latest.dnsStatus)
+            })
+            endpoints.values.forEach { endpoint ->
+                db.insertOrThrow("baseline_endpoint",null,ContentValues().apply {
+                    put("scope",scope); put("identity_id",endpoint.identity); put("address",endpoint.address)
+                    put("service_types",endpoint.services.sorted().joinToString(","))
+                })
+            }
+            db.setTransactionSuccessful()
+            return BaselineAction.SAVED
+        } finally { db.endTransaction() }
+    }
+
+    @Synchronized
+    fun removeBaseline(scope: String): BaselineAction {
+        writableDatabase.delete("network_baseline","scope=?",arrayOf(scope))
+        return BaselineAction.REMOVED
     }
 
     private fun readEvents(db: SQLiteDatabase, scope: String, identity: String?): List<HistoryEvent> {
@@ -196,6 +274,7 @@ internal class NetworkHistoryStore(context: Context) :
         val db = writableDatabase
         db.beginTransaction()
         try {
+            db.delete("network_baseline", null, null)
             db.delete("scan_session", null, null)
             db.delete("device_identity", null, null)
             db.setTransactionSuccessful()

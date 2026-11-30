@@ -19,7 +19,8 @@ data class NetworkHistory(
     val retainedIdentities: Int = 0,
     val totalScans: Int = 0,
     val lastWriteFailed: Boolean = false,
-    val events: List<HistoryEvent> = emptyList()
+    val events: List<HistoryEvent> = emptyList(),
+    val baseline: BaselineComparison? = null
 )
 
 enum class HistoryEventKind { NEW_CONFIRMED, ADDRESS_CHANGED }
@@ -46,3 +47,25 @@ data class DeviceHistory(
     val events: List<HistoryEvent> = emptyList(),
     val serviceChecks: List<DeviceServiceCheck> = emptyList()
 )
+
+enum class BaselineChangeKind { NEW_CONFIRMED, ADDRESS_CHANGED, SERVICE_OBSERVED, NOT_RECONFIRMED }
+
+data class BaselineChange(
+    val kind: BaselineChangeKind,
+    val address: String,
+    val previousAddress: String? = null,
+    val services: List<String> = emptyList()
+)
+
+data class BaselineComparison(
+    val capturedAt: Long,
+    val comparedAt: Long?,
+    val baselinePartial: Boolean,
+    val comparisonPartial: Boolean,
+    val baselineCount: Int,
+    val currentCount: Int,
+    val changes: List<BaselineChange>,
+    val totalChanges: Int
+)
+
+enum class BaselineAction { SAVED, REMOVED, NO_FRESH_SCAN, LIMIT_REACHED, UNAVAILABLE }

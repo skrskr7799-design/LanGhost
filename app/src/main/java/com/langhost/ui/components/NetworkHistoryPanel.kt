@@ -14,14 +14,17 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-fun NetworkHistoryPanel(viewModel: DashboardViewModel, lastScanTime: Long, scanning: Boolean, mask: Boolean) {
+fun NetworkHistoryPanel(viewModel: DashboardViewModel, lastScanTime: Long, scanning: Boolean, mask: Boolean, networkScope: String?) {
     var history by remember { mutableStateOf<NetworkHistory?>(null) }
     var confirm by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
+    val archiveRevision by viewModel.historyRevision.collectAsState()
+    var baselineAction by remember { mutableStateOf<Boolean?>(null) }
+    var baselineMessage by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(lastScanTime, scanning, revision) {
+    LaunchedEffect(lastScanTime, scanning, revision, archiveRevision) {
         if (!scanning && !clearing) history = viewModel.readNetworkHistory()
     }
     ContentPanel {
@@ -35,6 +38,16 @@ fun NetworkHistoryPanel(viewModel: DashboardViewModel, lastScanTime: Long, scann
                     HistoryStatus.READY -> {
                         Text("${current.totalScans} сканирований · ${current.retainedIdentities} MAC-идентификаторов", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                         if (current.scans.isEmpty()) Text("Завершите сканирование для создания первой записи.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        BaselineSection(current.baseline, mask)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { baselineAction = false }, enabled = !scanning && !clearing && networkScope != null && lastScanTime > 0L) {
+                                Text(if (current.baseline == null) "Сохранить эталон" else "Заменить эталон")
+                            }
+                            if (current.baseline != null) TextButton(onClick = { baselineAction = true }, enabled = !scanning && !clearing) {
+                                Text("Удалить эталон")
+                            }
+                        }
+                        if (baselineMessage.isNotBlank()) Text(baselineMessage, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
                         if (current.events.isNotEmpty()) {
                             Text("СЕТЕВЫЕ СОБЫТИЯ", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                             current.events.take(5).forEach { event -> HistoryEventRow(event, mask) }
@@ -57,7 +70,7 @@ fun NetworkHistoryPanel(viewModel: DashboardViewModel, lastScanTime: Long, scann
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text("Очистить историю?") },
-        text = { Text("Будут удалены все записи сканирований и наблюдений. Пользовательские имена, заметки и настройки останутся.") },
+        text = { Text("Будут удалены все записи сканирований, наблюдений и сохранённые эталоны. Пользовательские имена, заметки и настройки останутся.") },
         confirmButton = { TextButton(onClick = {
             confirm = false
             clearing = true
@@ -68,6 +81,29 @@ fun NetworkHistoryPanel(viewModel: DashboardViewModel, lastScanTime: Long, scann
         }) { Text("Очистить") } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Отмена") } }
     )
+    baselineAction?.let { remove ->
+        AlertDialog(onDismissRequest = { baselineAction = null },
+            title = { Text(if (remove) "Удалить эталон?" else "Сохранить состояние сети?") },
+            text = { Text(if (remove) "Только эталон текущей сети будет удалён."
+                else "Последнее завершённое сканирование (не старше 15 минут) станет эталоном. Неполный снимок не доказывает отсутствие других устройств. Прежний эталон будет заменён.") },
+            confirmButton = { TextButton(onClick = {
+                baselineAction = null
+                clearing = true
+                scope.launch {
+                    try {
+                        val result = viewModel.changeNetworkBaseline(networkScope.orEmpty(),lastScanTime,remove)
+                        baselineMessage = when (result) {
+                            com.langhost.data.model.BaselineAction.SAVED -> "Эталон сохранён."
+                            com.langhost.data.model.BaselineAction.REMOVED -> "Эталон удалён."
+                            com.langhost.data.model.BaselineAction.NO_FRESH_SCAN -> "Нужно свежее завершённое сканирование с подтверждёнными MAC."
+                            com.langhost.data.model.BaselineAction.LIMIT_REACHED -> "Достигнут лимит 16 сетевых эталонов."
+                            com.langhost.data.model.BaselineAction.UNAVAILABLE -> "Действие недоступно. Проверьте сеть и повторите."
+                        }
+                    } finally { clearing = false; revision++ }
+                }
+            }) { Text(if (remove) "Удалить" else "Сохранить") } },
+            dismissButton = { TextButton(onClick = { baselineAction = null }) { Text("Отмена") } })
+    }
 }
 
 @Composable
