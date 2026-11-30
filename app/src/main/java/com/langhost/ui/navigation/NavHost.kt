@@ -1,6 +1,20 @@
 package com.langhost.ui.navigation
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.GridView
+import com.langhost.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -83,11 +97,27 @@ private data class PrimaryDestination(
 )
 
 private val primaryDestinations = listOf(
-    PrimaryDestination(Routes.DASHBOARD, "Обзор", Icons.Default.Home),
+    PrimaryDestination(Routes.DASHBOARD, "Обзор", Icons.Default.Dashboard),
     PrimaryDestination(Routes.DEVICES, "Устройства", Icons.Default.Devices),
-    PrimaryDestination(Routes.TOPOLOGY, "Топология", Icons.Default.AccountTree),
-    PrimaryDestination(Routes.NEARBY_WIFI, "Wi-Fi", Icons.Default.Wifi)
+    PrimaryDestination(Routes.CHANNELS, "Анализ", Icons.Default.Analytics),
+    PrimaryDestination(Routes.SECURITY, "Защита", Icons.Default.Security)
 )
+private val tabletDestinations = listOf(
+    primaryDestinations[0], primaryDestinations[1],
+    PrimaryDestination(Routes.TOPOLOGY, "Топология", Icons.Default.AccountTree),
+    PrimaryDestination(Routes.CHANNELS, "Анализ сети", Icons.Default.Analytics),
+    PrimaryDestination(Routes.UTILITIES, "Диагностика", Icons.Default.Build),
+    PrimaryDestination(Routes.TOOLS, "Инструменты", Icons.Default.GridView),
+    primaryDestinations[3]
+)
+private fun sectionFor(route: String?, expanded: Boolean): String? = when(route) {
+    Routes.NEARBY_WIFI, Routes.PUBLIC_IP -> Routes.CHANNELS
+    Routes.TOPOLOGY -> if(expanded) Routes.TOPOLOGY else Routes.DASHBOARD
+    Routes.UTILITIES, Routes.TOOLS, Routes.WOL, Routes.PROFILES -> if(expanded) {
+        if(route == Routes.UTILITIES) Routes.UTILITIES else Routes.TOOLS
+    } else Routes.CHANNELS
+    else -> route
+}
 
 @Composable
 fun LanGhostNavHost(windowSizeClass: WindowSizeClass? = null) {
@@ -96,12 +126,7 @@ fun LanGhostNavHost(windowSizeClass: WindowSizeClass? = null) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val previousRoute = navController.previousBackStackEntry?.destination?.route
-    val selectedRoute = primaryDestinations.firstOrNull { it.route == currentRoute }?.route
-        ?: if (currentRoute == Routes.DEVICE_DETAIL) {
-            primaryDestinations.firstOrNull { it.route == previousRoute }?.route
-        } else {
-            null
-        }
+    val selectedRoute = sectionFor(if(currentRoute == Routes.DEVICE_DETAIL) previousRoute else currentRoute,expanded)
 
     val navigateTo: (String) -> Unit = { route ->
         navController.navigate(route) {
@@ -114,121 +139,72 @@ fun LanGhostNavHost(windowSizeClass: WindowSizeClass? = null) {
     }
 
     if (expanded) {
-        Row(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .width(112.dp)
-                    .fillMaxHeight()
-                    .background(Surface)
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        Row(Modifier.fillMaxSize().background(Background)) {
+            Surface(
+                modifier = Modifier.width(224.dp).fillMaxHeight().statusBarsPadding().navigationBarsPadding().padding(12.dp),
+                shape = CutCornerShape(14.dp), color = Surface,
+                border = BorderStroke(1.dp,Border)
             ) {
-                NetworkOrbit(isConnected = true, modifier = Modifier.size(46.dp))
-                Text(
-                    text = "LanGhost",
-                    color = TextPrimary,
-                    style = MaterialTheme.typography.labelSmall
-                )
-                Spacer(Modifier.height(12.dp))
-                primaryDestinations.forEach { destination ->
-                    NavigationEntry(
-                        destination = destination,
-                        selected = selectedRoute == destination.route,
-                        onClick = { navigateTo(destination.route) },
-                        compact = false,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                Column(Modifier.fillMaxHeight().padding(10.dp),verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(vertical=14.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Image(painterResource(R.drawable.ic_ghost_brand),contentDescription=null,modifier=Modifier.size(40.dp))
+                        Column(Modifier.weight(1f)) {
+                            Row {
+                                Text("Lan",color=TextPrimary,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge)
+                                Text("Ghost",color=Primary,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge)
+                            }
+                            Text("NETWORK INTELLIGENCE",color=TextSecondary,style=MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                        tabletDestinations.forEach { destination ->
+                            NavigationEntry(destination,selectedRoute==destination.route,{navigateTo(destination.route)},false,Modifier.fillMaxWidth())
+                        }
+                    }
+                    androidx.compose.material3.HorizontalDivider(color=Divider)
+                    NavigationEntry(PrimaryDestination(Routes.SETTINGS,"Настройки",Icons.Default.Settings),selectedRoute==Routes.SETTINGS,{navigateTo(Routes.SETTINGS)},false,Modifier.fillMaxWidth())
                 }
             }
-            androidx.compose.material3.VerticalDivider(color = Divider, thickness = 1.dp)
-            AppNavGraph(
-                navController = navController,
-                modifier = Modifier.weight(1f)
-            )
+            AppNavGraph(navController,Modifier.weight(1f))
         }
     } else {
-        Scaffold(
-            containerColor = Background,
-            bottomBar = {
-                Column(modifier = Modifier.background(Surface).navigationBarsPadding()) {
-                    androidx.compose.material3.HorizontalDivider(color = Divider.copy(alpha = 0.75f), thickness = 1.dp)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        primaryDestinations.forEach { destination ->
-                            NavigationEntry(
-                                destination = destination,
-                                selected = selectedRoute == destination.route,
-                                onClick = { navigateTo(destination.route) },
-                                compact = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+        Scaffold(containerColor=Background,bottomBar={
+            Surface(
+                modifier=Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal=12.dp,vertical=6.dp),
+                shape=CutCornerShape(14.dp),color=Surface,border=BorderStroke(1.dp,Border)
+            ) {
+                Row(Modifier.fillMaxWidth().padding(4.dp),horizontalArrangement=Arrangement.spacedBy(2.dp)) {
+                    primaryDestinations.forEach { destination ->
+                        NavigationEntry(destination,selectedRoute==destination.route,{navigateTo(destination.route)},true,Modifier.weight(1f))
                     }
                 }
             }
-        ) { innerPadding ->
-            AppNavGraph(
-                navController = navController,
-                modifier = Modifier.fillMaxSize().padding(innerPadding)
-            )
+        }) { innerPadding ->
+            AppNavGraph(navController,Modifier.fillMaxSize().padding(innerPadding))
         }
     }
 }
 
 @Composable
-private fun NavigationEntry(
-    destination: PrimaryDestination,
-    selected: Boolean,
-    onClick: () -> Unit,
-    compact: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val iconTint = if (selected) AccentCyan else TextSecondary
-    Surface(
-        onClick = onClick,
-        modifier = modifier.semantics {
-            this.selected = selected
-            this.role = Role.Tab
-        },
-        shape = RoundedCornerShape(16.dp),
-        color = if (selected) SurfaceHighlight.copy(alpha = 0.72f) else Color.Transparent,
-        contentColor = TextPrimary,
-        border = if (selected) androidx.compose.foundation.BorderStroke(1.dp, Border.copy(alpha = 0.65f)) else null
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 3.dp, vertical = if (compact) 6.dp else 9.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(if (compact) 30.dp else 38.dp)
-                    .background(
-                        if (selected) Primary.copy(alpha = 0.12f) else Color.Transparent,
-                        RoundedCornerShape(12.dp)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = destination.icon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(if (compact) 20.dp else 22.dp)
-                )
+private fun NavigationEntry(destination:PrimaryDestination,selected:Boolean,onClick:()->Unit,compact:Boolean,modifier:Modifier=Modifier) {
+    val tint=if(selected) Primary else TextSecondary
+    Surface(onClick=onClick,modifier=modifier.semantics { this.selected=selected; this.role=Role.Tab },
+        shape=CutCornerShape(9.dp),color=if(selected) SurfaceHighlight else Color.Transparent,
+        border=if(selected && !compact) BorderStroke(1.dp,Primary.copy(alpha=.45f)) else null) {
+        if(compact) {
+            Column(Modifier.heightIn(min=64.dp).padding(vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                Icon(destination.icon,null,tint=tint,modifier=Modifier.size(23.dp))
+                Text(destination.label,color=tint,style=MaterialTheme.typography.labelMedium,maxLines=1)
+                Box(Modifier.width(36.dp).height(2.dp).background(if(selected) Primary else Color.Transparent))
             }
-            Text(
-                text = destination.label,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (selected) TextPrimary else TextSecondary,
-                maxLines = 1
-            )
+        } else {
+            Row(Modifier.heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically) {
+                Box(Modifier.width(3.dp).height(32.dp).background(if(selected) Primary else Color.Transparent))
+                Spacer(Modifier.width(10.dp))
+                Icon(destination.icon,null,tint=tint,modifier=Modifier.size(21.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(destination.label,color=if(selected) TextPrimary else TextSecondary,style=MaterialTheme.typography.bodyMedium,maxLines=1)
+            }
         }
     }
 }
