@@ -99,7 +99,7 @@ class NetworkProbeEngineTest {
 
     @Test
     fun injectedSocketFactoryIsUsedByAllTcpProbePaths() = runBlocking {
-        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+        ServerSocket(0, 8, InetAddress.getByName("127.0.0.1")).use { server ->
             val count = AtomicInteger()
             val engine = NetworkProbeEngine({ 500 }, {}, {
                 count.incrementAndGet()
