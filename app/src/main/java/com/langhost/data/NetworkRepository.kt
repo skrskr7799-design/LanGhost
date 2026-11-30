@@ -74,6 +74,12 @@ class NetworkRepository(context: Context) {
     )
 
     private val appSettings = AppSettings(appContext)
+    private val macRegistry: MacRegistry by lazy {
+        // Loaded on the inventory IO path; fallback is explicitly limited to legacy entries.
+        runCatching {
+            appContext.assets.open("ieee_mac_registry.tsv").reader(Charsets.UTF_8).use { MacRegistry.read(it) }
+        }.getOrElse { MacRegistry.fromLegacy(OUI_MAP) }
+    }
 
     private val devicesCache = ConcurrentHashMap<String, Device>()
     private val scanMutex = Mutex()
@@ -485,9 +491,8 @@ class NetworkRepository(context: Context) {
     }
 
     private fun lookupVendor(mac: String): String {
-        if (mac.isBlank() || mac.length < 8) return ""
         if (Device.isRandomMacAddress(mac)) return "Random MAC"
-        return OUI_MAP[mac.take(8).uppercase()] ?: ""
+        return macRegistry.lookup(mac)?.registrant.orEmpty()
     }
 
     /**
@@ -631,7 +636,7 @@ class NetworkRepository(context: Context) {
             val updated = current.copy(
                 hostname = hostname,
                 httpFingerprint = fingerprint,
-                osGuess = Device.guessOs(current.openPorts, current.vendor, hostname),
+                osGuess = Device.guessOs(current.openPorts, current.vendor, hostname, fingerprint, current.protocolEvidence),
                 deviceType = classification.type,
                 typeConfidence = classification.confidence,
                 typeEvidence = classification.signals

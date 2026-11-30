@@ -105,7 +105,7 @@ internal class DeviceEnrichmentEngine(
             discoveryEvidence = evidence,
             openPorts = ports,
             portsScannedAt = previousEndpoint?.portsScannedAt ?: 0L,
-            osGuess = previousEndpoint?.osGuess ?: Device.guessOs(ports, vendor, hostname),
+            osGuess = Device.guessOs(ports, vendor, hostname, httpFingerprint, currentProtocolEvidence),
             nickname = if (durable) saved.nickname else "",
             notes = if (durable) saved.notes else "",
             isFavorite = durable && saved.isFavorite,

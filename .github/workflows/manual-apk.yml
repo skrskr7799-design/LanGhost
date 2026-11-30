@@ -54,6 +54,9 @@ jobs:
       - name: Verify Gradle Wrapper
         run: ./gradlew --version
 
+      - name: Generate offline IEEE MAC registry
+        run: python3 tools/import_ieee_registry.py
+
       - name: Build Debug APK
         run: ./gradlew --no-daemon --stacktrace :app:assembleDebug
 
@@ -67,5 +70,7 @@ jobs:
           path: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk
+            app/src/main/assets/ieee_mac_registry.json
+            app/src/main/assets/ieee_mac_registry.tsv
           if-no-files-found: error
           retention-days: 14

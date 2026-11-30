@@ -60,6 +60,8 @@ internal object DeviceTypeClassifier {
             "printer", "print-server", "laserjet", "officejet", "mfc-")
         hostMatch(DeviceType.CAMERA, 55, "hostname:camera",
             "ipcam", "camera", "webcam", "nvr", "hikvision", "dahua", "reolink")
+        hostMatch(DeviceType.SERVER, 52, "hostname:server",
+            "proxmox", "truenas-server", "homeserver", "hypervisor", "docker-host")
         hostMatch(DeviceType.IOT, 48, "hostname:iot",
             "tuya", "tasmota", "shelly", "smart-plug", "smartbulb", "esp32", "esp8266")
 
@@ -95,6 +97,10 @@ internal object DeviceTypeClassifier {
         if ("raspberry pi" in maker) add(DeviceType.SERVER, 28, "vendor:raspberry-pi")
 
         when {
+            "proxmox virtual environment" in http || "proxmox ve" in http ->
+                add(DeviceType.SERVER, 58, "http:hypervisor")
+            "routeros" in http || "openwrt" in http ->
+                add(DeviceType.ROUTER, 52, "http:router-platform")
             listOf("synology", "diskstation").any { it in http } ->
                 add(DeviceType.NAS, 52, "http:synology")
             "qnap" in http ->

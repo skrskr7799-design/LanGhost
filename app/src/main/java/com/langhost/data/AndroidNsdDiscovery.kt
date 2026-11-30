@@ -300,7 +300,11 @@ internal class AndroidNsdDiscovery(context: Context) {
             "_smb._tcp.",
             "_googlecast._tcp.",
             "_airplay._tcp.",
-            "_ipp._tcp."
+            "_ipp._tcp.",
+            "_ipps._tcp.",
+            "_hap._tcp.",
+            "_matter._tcp.",
+            "_rtsp._tcp."
         )
         val DIRECT_EXECUTOR = Executor { command -> command.run() }
         const val START_TIMEOUT_MS = 2_000L

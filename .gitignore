@@ -10,3 +10,8 @@
 app/release
 *.apk
 *.aab
+
+# Generated from reviewed IEEE public CSVs at APK build time
+app/src/main/assets/ieee_mac_registry.tsv
+app/src/main/assets/ieee_mac_registry.json
+__pycache__/

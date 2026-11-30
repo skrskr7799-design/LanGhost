@@ -187,7 +187,8 @@ fun DeviceDetailScreen(
                         if (device.mac.isNotBlank()) copyToClipboard("MAC", device.mac)
                     }
                     InfoRow("Имя хоста", device.hostname.ifBlank { "—" })
-                    InfoRow("Производитель", device.vendor.ifBlank { "Неизвестно" })
+                    InfoRow("Владелец MAC-префикса", device.vendor.takeUnless { it == "Random MAC" }.orEmpty().ifBlank { "Неизвестно" })
+                    if (device.virtualHardwareHint.isNotBlank()) InfoRow("Признак виртуального адаптера", device.virtualHardwareHint)
                     InfoRow("Тип", typeLabel(device.deviceType))
                     InfoRow(
                         "Уверенность определения",
@@ -196,7 +197,8 @@ fun DeviceDetailScreen(
                     if (device.typeEvidence.isNotEmpty()) {
                         InfoRow("Основание", device.typeEvidence.joinToString(" · ") { typeEvidenceLabel(it) })
                     }
-                    InfoRow("ОС (предположение)", device.osGuess.ifBlank { "Неизвестно" })
+                    InfoRow("ОС (предположение)", device.osGuess.takeUnless { it == "Unknown" }.orEmpty().ifBlank { "Неизвестно" })
+                    if (device.platformEvidence.isNotEmpty()) InfoRow("Основание ОС", device.platformEvidence.joinToString(" · ") { typeEvidenceLabel(it) })
                     InfoRow("Статус", if (device.isOnline) "Онлайн" else "Не подтверждено")
                     if (device.isRandomMac) InfoRow("MAC", "Локально назначенный (возможна рандомизация)")
                     if (device.httpFingerprint.isNotBlank()) InfoRow("HTTP", device.httpFingerprint)
@@ -415,7 +417,7 @@ private fun deviceTypeIcon(type: DeviceType) = when (type) {
 private fun typeEvidenceLabel(signal: String): String = when {
     signal == "gateway" -> "Шлюз сети"
     signal.startsWith("hostname:") -> "Имя устройства"
-    signal.startsWith("vendor:") -> "Производитель"
+    signal.startsWith("vendor:") -> "MAC-префикс"
     signal.startsWith("port:") -> "Сетевые сервисы"
     signal.startsWith("http:") -> "HTTP-отпечаток"
     signal.startsWith("dns-sd:") -> "DNS-SD: " + when (signal.substringAfter(':')) {

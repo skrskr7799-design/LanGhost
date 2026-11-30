@@ -95,4 +95,9 @@ class DeviceTypeClassifierTest {
         val device = Device(ip = "10.0.0.5", protocolEvidence = listOf(evidence)).withUpdatedPorts(emptyList())
         assertEquals(DeviceType.PRINTER, device.deviceType)
     }
+
+    @Test fun recognizesSpecificServerAndRouterPlatformHints() {
+        assertEquals(DeviceType.SERVER, DeviceTypeClassifier.classify("", "", emptyList(), false, "Proxmox Virtual Environment").type)
+        assertEquals(DeviceType.ROUTER, DeviceTypeClassifier.classify("", "", emptyList(), false, "OpenWrt").type)
+    }
 }

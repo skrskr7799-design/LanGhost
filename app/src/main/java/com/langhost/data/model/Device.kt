@@ -63,6 +63,9 @@ data class Device(
             else -> ip
         }
 
+    val platformEvidence: List<String> get() = PlatformAssessment.assess(hostname, openPorts, httpFingerprint, protocolEvidence).signals
+    val virtualHardwareHint: String get() = PlatformAssessment.virtualHint(vendor, mac)
+
     val isOnline: Boolean
         get() = lastConfirmedOnline > 0L &&
             System.currentTimeMillis() >= lastConfirmedOnline &&
@@ -82,7 +85,7 @@ data class Device(
         stableId == other.stableId && networkScope == other.networkScope && ip == other.ip
 
     fun withUpdatedPorts(ports: List<Int>): Device {
-        val os = guessOs(ports, vendor, hostname)
+        val os = guessOs(ports, vendor, hostname, httpFingerprint, protocolEvidence)
         val classification = DeviceTypeClassifier.classify(hostname, vendor, ports, isGateway, httpFingerprint, protocolEvidence)
         return copy(
             openPorts = ports,
@@ -102,29 +105,10 @@ data class Device(
             return (firstOctet and 0x02) != 0
         }
 
-        fun guessOs(ports: List<Int>, vendor: String, hostname: String): String {
-            val p = ports.toSet()
-            val v = vendor.lowercase()
-            val h = hostname.lowercase()
-            return when {
-                v.contains("apple") || h.contains("iphone") || h.contains("ipad") || h.contains("macbook") -> "Apple (iOS/macOS)"
-                v.contains("samsung") && (h.contains("tv") || 8008 in p || 8009 in p) -> "Tizen / Samsung TV"
-                v.contains("samsung") -> "Android / Samsung"
-                v.contains("xiaomi") || v.contains("huawei") || v.contains("redmi") -> "Android"
-                v.contains("microsoft") || v.contains("surface") -> "Windows"
-                v.contains("raspberry") -> "Linux (Raspberry Pi)"
-                v.contains("cisco") || v.contains("tp-link") || v.contains("asus") || v.contains("d-link") || v.contains("linksys") -> "Router / Network Device"
-                v.contains("google") || h.contains("chromecast") || h.contains("google") -> "Google / Cast"
-                3389 in p -> "Windows (RDP)"
-                22 in p && 445 !in p && 139 !in p -> "Linux / Unix (SSH)"
-                445 in p || 139 in p -> "Windows / SMB Device"
-                548 in p || 5900 in p -> "macOS / VNC"
-                9100 in p -> "Printer"
-                53 in p -> "DNS / Router"
-                ports.isNotEmpty() -> "Unknown (has open ports)"
-                else -> "Unknown"
-            }
-        }
+        @Suppress("UNUSED_PARAMETER")
+        fun guessOs(ports: List<Int>, vendor: String, hostname: String,
+                    httpFingerprint: String = "", protocolEvidence: List<ProtocolEvidence> = emptyList()): String =
+            PlatformAssessment.assess(hostname, ports, httpFingerprint, protocolEvidence).name
 
         fun guessType(ports: List<Int>, vendor: String, hostname: String, isGateway: Boolean): DeviceType =
             DeviceTypeClassifier.classify(hostname, vendor, ports, isGateway).type

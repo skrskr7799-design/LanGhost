@@ -101,6 +101,27 @@ class DeviceTest {
     fun deviceClassificationUsesKnownSignals() {
         assertEquals(DeviceType.ROUTER, Device.guessType(emptyList(), "", "", true))
         assertEquals(DeviceType.PRINTER, Device.guessType(listOf(9100), "", "", false))
-        assertEquals("Windows (RDP)", Device.guessOs(listOf(3389), "", ""))
+        assertEquals("Unknown", Device.guessOs(listOf(3389), "", ""))
+    }
+
+    @Test fun genericPortsAndVendorAloneCannotIdentifyOperatingSystem() {
+        assertEquals("Unknown", Device.guessOs(listOf(22, 445, 5900, 3389), "Samsung", ""))
+        assertEquals("Unknown", Device.guessOs(emptyList(), "Apple", ""))
+        assertEquals("Unknown", Device.guessOs(emptyList(), "VMware", ""))
+    }
+
+    @Test fun explicitPlatformHintsAndConflictsAreDistinguished() {
+        assertEquals("Linux", Device.guessOs(emptyList(), "", "ubuntu-server"))
+        assertEquals("RouterOS", Device.guessOs(emptyList(), "", "", "RouterOS"))
+        assertEquals("Unknown", Device.guessOs(emptyList(), "", "ubuntu-windows"))
+        val updated = Device(ip = "10.0.0.2", hostname = "windows-pc").withUpdatedPorts(listOf(5985))
+        assertEquals("Windows", updated.osGuess)
+        assertTrue(updated.platformEvidence.contains("port:winrm"))
+    }
+
+    @Test fun virtualAdapterHintDoesNotAssertGuestOperatingSystem() {
+        val device = Device(ip = "10.0.0.2", vendor = "VMware, Inc.", mac = "00:50:56:12:34:56").withUpdatedPorts(listOf(22))
+        assertTrue(device.virtualHardwareHint.contains("VMware"))
+        assertEquals("Unknown", device.osGuess)
     }
 }
