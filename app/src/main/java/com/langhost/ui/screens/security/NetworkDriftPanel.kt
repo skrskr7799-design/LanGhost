@@ -8,7 +8,7 @@ import com.langhost.data.model.*
 import com.langhost.ui.theme.*
 
 @Composable
-internal fun NetworkDriftPanel(history: NetworkHistory, now: Long, scanning: Boolean, mask: Boolean) {
+internal fun NetworkDriftPanel(history: NetworkHistory, now: Long, scanning: Boolean, mask: Boolean, acknowledged: Set<String>, onAcknowledge: (String, Boolean) -> Unit) {
     com.langhost.ui.components.ContentPanel {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("NETWORK DRIFT", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
@@ -27,9 +27,10 @@ internal fun NetworkDriftPanel(history: NetworkHistory, now: Long, scanning: Boo
                 Text("Изменений: ${comparison.totalChanges}",color = TextPrimary)
                 comparison.changes.take(12).forEach { change ->
                     HorizontalDivider()
-                    val review = driftPriority(change.kind) == DriftPriority.REVIEW
+                    val accepted = change.kind == BaselineChangeKind.NEW_CONFIRMED && change.identityToken in acknowledged
+                    val review = driftPriority(change.kind) == DriftPriority.REVIEW && !accepted
                     Text(when(change.kind) {
-                        BaselineChangeKind.NEW_CONFIRMED -> "Устройство вне эталона"
+                        BaselineChangeKind.NEW_CONFIRMED -> if (accepted) "Знакомое устройство вне эталона" else "Устройство вне эталона"
                         BaselineChangeKind.ADDRESS_CHANGED -> "Изменение IP"
                         BaselineChangeKind.SERVICE_OBSERVED -> "Дополнительное объявление DNS-SD"
                         BaselineChangeKind.NOT_RECONFIRMED -> "Не подтверждено повторно"
@@ -41,7 +42,13 @@ internal fun NetworkDriftPanel(history: NetworkHistory, now: Long, scanning: Boo
                         BaselineChangeKind.SERVICE_OBSERVED -> "Объявление в архиве: ${change.services.joinToString()}. Не подтверждает открытый порт; старые записи могли содержать кеш."
                         BaselineChangeKind.NOT_RECONFIRMED -> "Не означает отключение устройства."
                     },color = TextSecondary,style = MaterialTheme.typography.bodySmall)
+                    if (change.kind == BaselineChangeKind.NEW_CONFIRMED) change.identityToken?.let { token ->
+                        TextButton(onClick = { onAcknowledge(token,!accepted) }) {
+                            Text(if(accepted) "Отменить подтверждение" else "Подтвердить знакомое устройство")
+                        }
+                    }
                 }
+                Text("Подтверждение не скрывает другие находки безопасности.",color = TextSecondary,style = MaterialTheme.typography.bodySmall)
                 Text("Изменения не доказывают вторжение. Показано до 12 записей.",color = TextSecondary,style = MaterialTheme.typography.bodySmall)
             }
         }

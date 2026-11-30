@@ -86,8 +86,12 @@ fun SecurityScreen(onBack: () -> Unit) {
     val historyRevision by repo.historyRevision.collectAsState()
     val routeRevision by repo.diagnosticRouteRevision.collectAsState()
     var history by remember(routeRevision, historyRevision) { mutableStateOf(com.langhost.data.model.NetworkHistory()) }
+    var acknowledged by remember(routeRevision, historyRevision) { mutableStateOf(emptySet<String>()) }
     LaunchedEffect(routeRevision, historyRevision, isDeviceScanning) {
-        if (!isDeviceScanning) history = repo.readNetworkHistory()
+        if (!isDeviceScanning) {
+            history = repo.readNetworkHistory()
+            acknowledged = repo.readDriftAcknowledgements()
+        }
     }
 
     val currentNetworkScope = remember(network) {
@@ -199,7 +203,11 @@ fun SecurityScreen(onBack: () -> Unit) {
                 }
 
                 item {
-                    NetworkDriftPanel(history, evidenceNow, isDeviceScanning, appSettings.maskNetworkIdentifiers)
+                    NetworkDriftPanel(history, evidenceNow, isAnyScanRunning, appSettings.maskNetworkIdentifiers, acknowledged) { identity, accepted ->
+                        scope.launch {
+                            if (!repo.setDriftAcknowledgement(routeRevision,identity,accepted)) scanError = "Не удалось сохранить подтверждение. Обновите сканирование."
+                        }
+                    }
                 }
 
                 item {

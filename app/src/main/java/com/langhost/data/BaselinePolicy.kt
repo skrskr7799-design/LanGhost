@@ -26,7 +26,7 @@ internal fun compareBaseline(
     current.toSortedMap().forEach { (id, endpoint) ->
         val prior = baseline[id]
         if (prior == null) {
-            changes += BaselineChange(BaselineChangeKind.NEW_CONFIRMED, endpoint.address)
+            changes += BaselineChange(BaselineChangeKind.NEW_CONFIRMED, endpoint.address, identityToken = id)
         } else if (prior.address != endpoint.address) {
             changes += BaselineChange(BaselineChangeKind.ADDRESS_CHANGED, endpoint.address, prior.address)
         } else if (allowServiceComparison) {

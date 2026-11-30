@@ -495,6 +495,29 @@ class NetworkRepository(context: Context) {
         }
     }
 
+    suspend fun readDriftAcknowledgements(): Set<String> = withContext(Dispatchers.IO) {
+        val scope = trustedHistoryScope(_networkInfo.value) ?: return@withContext emptySet()
+        val revision = diagnosticRouteRevision.value
+        val result = DriftAcknowledgements(appContext).read(scope)
+        if (revision == diagnosticRouteRevision.value) result else emptySet()
+    }
+
+    suspend fun setDriftAcknowledgement(expectedRevision: Long, identity: String, accepted: Boolean): Boolean = withContext(Dispatchers.IO) {
+        if (!scanMutex.tryLock()) return@withContext false
+        try {
+            refreshNetworkInfo()
+            val scope = trustedHistoryScope(_networkInfo.value) ?: return@withContext false
+            if (expectedRevision != diagnosticRouteRevision.value) return@withContext false
+            if (!Regex("[0-9a-f]{64}").matches(identity)) return@withContext false
+            val comparison = currentDrift(readNetworkHistory(),System.currentTimeMillis()) ?: return@withContext false
+            if (comparison.changes.none { it.kind == com.langhost.data.model.BaselineChangeKind.NEW_CONFIRMED && it.identityToken == identity }) return@withContext false
+            if (expectedRevision != diagnosticRouteRevision.value) return@withContext false
+            val saved = DriftAcknowledgements(appContext).set(scope,identity,accepted)
+            if (saved) _historyRevision.update { it + 1 }
+            saved && expectedRevision == diagnosticRouteRevision.value
+        } finally { scanMutex.unlock() }
+    }
+
     suspend fun readNetworkHistory(): com.langhost.data.model.NetworkHistory = withContext(Dispatchers.IO) {
         val scope = trustedHistoryScope(_networkInfo.value)
             ?: return@withContext com.langhost.data.model.NetworkHistory()
@@ -542,9 +565,10 @@ class NetworkRepository(context: Context) {
         if (!scanMutex.tryLock()) return@withContext false
         try {
             historyStore.clear()
+            val acknowledgementsCleared = DriftAcknowledgements(appContext).clear()
             historyWriteFailureScope = null
             _historyRevision.update { it + 1 }
-            true
+            acknowledgementsCleared
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { false }
         finally { scanMutex.unlock() }

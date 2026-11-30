@@ -54,7 +54,8 @@ data class BaselineChange(
     val kind: BaselineChangeKind,
     val address: String,
     val previousAddress: String? = null,
-    val services: List<String> = emptyList()
+    val services: List<String> = emptyList(),
+    val identityToken: String? = null
 )
 
 data class BaselineComparison(

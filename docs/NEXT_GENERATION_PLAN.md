@@ -123,3 +123,9 @@ LG-01.2: capture route generation for inventory, manual ports and security TCP s
 
 ## LG-06.2 — scoped Network Drift panel
 - Security screen reads current baseline comparison with route revision, freshness and archive failure guards. New confirmed MAC token outside baseline merits review; address change and non-reconfirmation are informational. DNS-SD archive now uses fresh discovery evidence instead of enrichment cache; historical rows may contain cached tokens. Per-source address filtering. Four policy tests. Trust acknowledgements and TCP drift remain open.
+
+## Revised release sequence (approved)
+Finish LG-06, LG-07, LG-08, then LG-10A standalone Android stabilization, signing and release candidate; user physical testing before LG-09 agent design discussion. LG-10B integration release later. No agent implementation before standalone release.
+
+## LG-06.3A — scoped device acknowledgement
+Explicit reversible acknowledgement of a baseline MAC token, scoped local storage, maximum 16 scopes / 256 tokens per scope, cleared with history. No suppression of other findings. TCP drift remains next increment.
