@@ -1,5 +1,8 @@
 package com.langhost.ui.screens.channels
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.langhost.ui.components.rememberVisibleClock
+
 import android.Manifest
 import android.os.Build
 import androidx.compose.foundation.Canvas
@@ -56,10 +59,10 @@ fun ChannelAnalyzerScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val repo = remember { NetworkRepository.getInstance(context) }
-    val network by repo.networkInfo.collectAsState()
-    val networks by repo.nearbyNetworks.collectAsState()
-    val completed by repo.nearbyScanCompleted.collectAsState()
-    val scanTime by repo.nearbyScanTime.collectAsState()
+    val network by repo.networkInfo.collectAsStateWithLifecycle()
+    val networks by repo.nearbyNetworks.collectAsStateWithLifecycle()
+    val completed by repo.nearbyScanCompleted.collectAsStateWithLifecycle()
+    val scanTime by repo.nearbyScanTime.collectAsStateWithLifecycle()
     var scanning by remember { mutableStateOf(false) }
     var scanError by remember { mutableStateOf<String?>(null) }
     var selectedBand by rememberSaveable { mutableStateOf(SpectrumBand.GHZ_24) }
@@ -70,11 +73,10 @@ fun ChannelAnalyzerScreen(onBack: () -> Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.NEARBY_WIFI_DEVICES)
     }
     val permissionState = rememberMultiplePermissionsState(permissions)
-    var elapsed by remember { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
-    LaunchedEffect(Unit) { while(true) { elapsed = android.os.SystemClock.elapsedRealtime(); kotlinx.coroutines.delay(15000) } }
+    val elapsed by rememberVisibleClock(monotonic = true)
     val freshNetworks = remember(networks,elapsed) { networks.filter { com.langhost.data.wifiObservationAge(it.observedElapsedMs,elapsed)?.let { age -> age <= 300000 } == true } }
     val advice = remember(freshNetworks, network.channel) { ChannelAnalyzer.analyze(freshNetworks, network.channel) }
-    val samples by repo.wifiSignalSamples.collectAsState()
+    val samples by repo.wifiSignalSamples.collectAsStateWithLifecycle()
     val trustedScope = com.langhost.data.trustedHistoryScope(network)
     val recommendations = com.langhost.data.wifiRecommendations(freshNetworks,network.bssid, samples.filter { it.scope == trustedScope && it.bssid.equals(network.bssid,true) && elapsed-it.elapsedMs in 0..1800000 },completed && scanTime > 0 && !scanning)
 

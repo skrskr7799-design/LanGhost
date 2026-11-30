@@ -1,5 +1,8 @@
 package com.langhost.ui.screens.wifi
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.langhost.ui.components.rememberVisibleClock
+
 import android.Manifest
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
@@ -54,14 +57,14 @@ fun NearbyNetworksScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val repo = remember { NetworkRepository.getInstance(context) }
-    val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsState(initial = AppSettingsData())
-    val networks by repo.nearbyNetworks.collectAsState()
-    val signalSamples by repo.wifiSignalSamples.collectAsState()
-    val currentNetwork by repo.networkInfo.collectAsState()
+    val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsStateWithLifecycle(initial = AppSettingsData())
+    val networks by repo.nearbyNetworks.collectAsStateWithLifecycle()
+    val signalSamples by repo.wifiSignalSamples.collectAsStateWithLifecycle()
+    val currentNetwork by repo.networkInfo.collectAsStateWithLifecycle()
     val signalScope = com.langhost.data.trustedHistoryScope(currentNetwork)
     val visibleSamples = signalSamples.filter { it.scope == signalScope && it.bssid.equals(currentNetwork.bssid,ignoreCase=true) }
-    val scanCompleted by repo.nearbyScanCompleted.collectAsState()
-    val scanTime by repo.nearbyScanTime.collectAsState()
+    val scanCompleted by repo.nearbyScanCompleted.collectAsStateWithLifecycle()
+    val scanTime by repo.nearbyScanTime.collectAsStateWithLifecycle()
     var scanning by remember { mutableStateOf(false) }
     var scanError by remember { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -120,8 +123,7 @@ fun NearbyNetworksScreen(onBack: () -> Unit) {
     val count6 = networks.count { it.frequencyBand == "6 GHz" }
     val strongest = networks.maxByOrNull { it.signalDbm }
     val lastScan = if (scanTime > 0L) SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(scanTime)) else "Нет данных"
-    var wallNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while(true) { wallNow=System.currentTimeMillis(); kotlinx.coroutines.delay(15000) } }
+    val wallNow by rememberVisibleClock()
     val fresh = scanCompleted && scanTime > 0L && wallNow - scanTime in 0L..300000L
 
     Scaffold(
@@ -405,10 +407,7 @@ private fun WifiEmptyState(title: String, message: String, icon: androidx.compos
 @Composable
 private fun WifiNetworkCard(network: WifiNetwork, maskIdentifiers: Boolean) {
     val tone = signalColor(network.signalDbm)
-    var elapsed by remember(network) { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
-    LaunchedEffect(network) {
-        while (true) { elapsed = android.os.SystemClock.elapsedRealtime(); kotlinx.coroutines.delay(15000) }
-    }
+    val elapsed by rememberVisibleClock(monotonic = true)
     val age = com.langhost.data.wifiObservationAge(network.observedElapsedMs, elapsed)
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -479,8 +478,7 @@ private fun signalBars(dbm: Int) = when { dbm >= -50 -> 5; dbm >= -60 -> 4; dbm 
 
 @Composable
 private fun WifiSignalPanel(samples: List<com.langhost.data.WifiSignalSample>) {
-    var now by remember { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
-    LaunchedEffect(Unit) { while(true) { now = android.os.SystemClock.elapsedRealtime(); kotlinx.coroutines.delay(15000) } }
+    val now by rememberVisibleClock(monotonic = true)
     val recent = samples.filter { now-it.elapsedMs in 0..1800000 }
     val stats = com.langhost.data.wifiSignalStats(recent)
     Surface(color = Surface,shape = LanGhostShapes.card,border = BorderStroke(1.dp,Border)) {

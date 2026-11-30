@@ -1,5 +1,8 @@
 package com.langhost.ui.screens.topology
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.langhost.ui.components.rememberVisibleClock
+
 import android.graphics.Paint as AndroidPaint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -106,17 +109,16 @@ fun TopologyScreen(
 ) {
     val context = LocalContext.current
     val repository = remember { NetworkRepository.getInstance(context) }
-    val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsState(initial = AppSettingsData())
-    val inventory by repository.devices.collectAsState()
-    val network by repository.networkInfo.collectAsState()
-    val isScanning by repository.isScanning.collectAsState()
-    val coverage by repository.scanCoverage.collectAsState()
-    val lastScanTime by repository.lastScanTime.collectAsState()
+    val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsStateWithLifecycle(initial = AppSettingsData())
+    val inventory by repository.devices.collectAsStateWithLifecycle()
+    val network by repository.networkInfo.collectAsStateWithLifecycle()
+    val isScanning by repository.isScanning.collectAsStateWithLifecycle()
+    val coverage by repository.scanCoverage.collectAsStateWithLifecycle()
+    val lastScanTime by repository.lastScanTime.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     val devices = if (network.isConnected) inventory else emptyList()
-    var clock by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while(true) { delay(15000); clock = System.currentTimeMillis() } }
+    val clock by rememberVisibleClock()
     val gateway = devices.firstOrNull { it.isGateway }
     val discoveredDevices = devices.filterNot { it.isGateway }
         .sortedWith(compareByDescending<Device> { it.isOnline }.thenBy { it.displayName.lowercase() })

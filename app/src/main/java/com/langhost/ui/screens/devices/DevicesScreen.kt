@@ -1,5 +1,8 @@
 package com.langhost.ui.screens.devices
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.langhost.ui.components.rememberVisibleClock
+
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -59,18 +62,17 @@ fun DevicesScreen(
     modifier: Modifier = Modifier,
     viewModel: DashboardViewModel = viewModel()
 ) {
-    val state by viewModel.uiState.collectAsState()
-    val scanProgress by viewModel.scanProgress.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val scanProgress by viewModel.scanProgress.collectAsStateWithLifecycle()
     val devices = state.devices
     val context = LocalContext.current
-    val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsState(initial = AppSettingsData())
+    val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsStateWithLifecycle(initial = AppSettingsData())
     var showExportMenu by remember { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedFilter by rememberSaveable { mutableStateOf(DeviceFilter.ALL) }
     var selectedDeviceIp by remember { mutableStateOf<String?>(null) }
 
-    var clock by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while(true) { kotlinx.coroutines.delay(15000); clock=System.currentTimeMillis() } }
+    val clock by rememberVisibleClock()
     val onlineCount = remember(devices,clock) { devices.count { it.isOnline } }
     val filteredDevices = remember(devices, searchQuery, selectedFilter, clock, appSettings.maskNetworkIdentifiers) {
         devices.asSequence()

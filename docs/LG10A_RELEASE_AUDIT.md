@@ -33,3 +33,7 @@ Remove stale WifiInfo on missing transport info callback; preserve original netw
 ### CI correction
 
 Restore per-port scope checks in NetworkProbeEngine after securityProbeRecordsOpenPortAndChecksNetworkScope failed. Preserve the tested route safety contract; other resource lifecycle fixes remain. Defer route refresh optimization until measured and covered by equivalent safety tests.
+
+## LG-10A.1D — UI lifecycle pass
+
+Use lifecycle-aware flow collection on devices, topology, nearby Wi-Fi and channel analyzer screens. VisibleClock pauses periodic updates below STARTED and refreshes immediately on resume, preserving wall/monotonic clock distinction. Per-row Wi-Fi clocks remain separate; shared clock and physical profiling remain follow-up work. No network probe changes.
