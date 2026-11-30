@@ -8,3 +8,5 @@ LG-08.2: mobile four-tab cut-corner navigation, expanded 224dp branded sidebar w
 LG-08.3B: restrained gradient surfaces, dotted radar field, animated sweep only during scan, adaptive node capacity and accessible confirmation labels. Unconfirmed gateway is neutral; masked overview hides SSID. No measured traffic or latency invented. Physical rendering validation pending.
 
 LG-08.4A: cut-corner inventory, selected tablet row, compact filters, privacy-aware search, periodic confirmation refresh, gateway/local/favorite ordering and scrollable preview. Unconfirmed endpoints no longer labeled offline. Full dossier follows.
+
+LG-08.4B: branded dossier header, gradient identity panel, confirmation timestamp, adaptive identity/actions columns, wrapped technical facts, masked hostname and protocol details, explicit TCP evidence limitations. Existing history and operations retained. Device rendering pending.
