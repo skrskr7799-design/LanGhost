@@ -495,6 +495,15 @@ class NetworkRepository(context: Context) {
         }
     }
 
+    internal suspend fun readTcpDrift(): List<TcpDrift> = withContext(Dispatchers.IO) {
+        val scope = trustedHistoryScope(_networkInfo.value) ?: return@withContext emptyList()
+        val revision = diagnosticRouteRevision.value
+        val result = try { historyStore.readTcpDrift(scope,System.currentTimeMillis()) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { emptyList() }
+        if(revision == diagnosticRouteRevision.value && scope == trustedHistoryScope(_networkInfo.value)) result else emptyList()
+    }
+
     suspend fun readDriftAcknowledgements(): Set<String> = withContext(Dispatchers.IO) {
         val scope = trustedHistoryScope(_networkInfo.value) ?: return@withContext emptySet()
         val revision = diagnosticRouteRevision.value
@@ -665,6 +674,13 @@ class NetworkRepository(context: Context) {
                 _securityPortsScanCompleted.value = true
                 _securityPortsScanTime.value = System.currentTimeMillis()
                 auditedPortCount = scanned.sumOf { it.auditedPorts.size }
+            }
+            if (committed && trustedHistoryScope(_networkInfo.value) == scanScope) {
+                try {
+                    historyStore.appendTcpAudit(scanScope,_securityPortsScanTime.value,scanned)
+                    _historyRevision.update { it + 1 }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { historyWriteFailureScope = scanScope; _historyRevision.update { it + 1 } }
             }
             if (committed) auditedPortCount else 0
         } finally {

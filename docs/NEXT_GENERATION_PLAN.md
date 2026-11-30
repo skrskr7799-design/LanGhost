@@ -129,3 +129,6 @@ Finish LG-06, LG-07, LG-08, then LG-10A standalone Android stabilization, signin
 
 ## LG-06.3A — scoped device acknowledgement
 Explicit reversible acknowledgement of a baseline MAC token, scoped local storage, maximum 16 scopes / 256 tokens per scope, cleared with history. No suppression of other findings. TCP drift remains next increment.
+
+## LG-06.3B — TCP audit history
+SQLite v6 retains dedicated audit outcomes and explicit CLOSED→OPEN transitions for same scoped MAC token, address and port in consecutive audits. Bounded to 64 sessions and 30-day query window; no vulnerability attribution. UI history independent of acknowledgement. No agent or APK.

@@ -86,11 +86,13 @@ fun SecurityScreen(onBack: () -> Unit) {
     val historyRevision by repo.historyRevision.collectAsState()
     val routeRevision by repo.diagnosticRouteRevision.collectAsState()
     var history by remember(routeRevision, historyRevision) { mutableStateOf(com.langhost.data.model.NetworkHistory()) }
+    var tcpDrift by remember(routeRevision, historyRevision) { mutableStateOf(emptyList<com.langhost.data.TcpDrift>()) }
     var acknowledged by remember(routeRevision, historyRevision) { mutableStateOf(emptySet<String>()) }
     LaunchedEffect(routeRevision, historyRevision, isDeviceScanning) {
         if (!isDeviceScanning) {
             history = repo.readNetworkHistory()
             acknowledged = repo.readDriftAcknowledgements()
+            tcpDrift = repo.readTcpDrift()
         }
     }
 
@@ -210,6 +212,19 @@ fun SecurityScreen(onBack: () -> Unit) {
                     }
                 }
 
+                item {
+                    ContentPanel {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("История изменений TCP",style = MaterialTheme.typography.titleMedium,color = TextPrimary)
+                            Text("Явный отказ → успешное подключение на том же адресе и MAC. История, не текущий статус.",color = TextSecondary,style = MaterialTheme.typography.bodySmall)
+                            if(tcpDrift.isEmpty()) Text("Подтверждённых переходов в архиве нет или история недоступна.",color = TextSecondary)
+                            tcpDrift.take(12).forEach { event ->
+                                Text("TCP ${event.port} · ${PrivacyFormatter.ip(event.address,appSettings.maskNetworkIdentifiers)}",color = Warning)
+                                Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(event.at)),color = TextSecondary,style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
                 item {
                     SectionHeading(title = "Следующие действия")
                     Spacer(Modifier.height(8.dp))

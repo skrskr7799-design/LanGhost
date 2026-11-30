@@ -17,7 +17,7 @@ import com.langhost.data.model.BaselineComparison
 
 /** Private app-local database; no exports or user notes are stored here. */
 internal class NetworkHistoryStore(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "network_history.db", null, 5) {
+    SQLiteOpenHelper(context.applicationContext, "network_history.db", null, 6) {
     private val appContext = context.applicationContext
 
     override fun onConfigure(db: SQLiteDatabase) {
@@ -31,6 +31,7 @@ internal class NetworkHistoryStore(context: Context) :
         executeAsset(db, "network_history_v3.sql")
         executeAsset(db, "network_history_v4.sql")
         executeAsset(db, "network_history_v5.sql")
+        executeAsset(db, "network_history_v6.sql")
     }
 
     private fun executeAsset(db: SQLiteDatabase, name: String) {
@@ -39,11 +40,12 @@ internal class NetworkHistoryStore(context: Context) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        require(oldVersion in 1..4 && newVersion == 5) { "Missing history migration $oldVersion -> $newVersion" }
+        require(oldVersion in 1..5 && newVersion == 6) { "Missing history migration $oldVersion -> $newVersion" }
         if (oldVersion == 1) executeAsset(db, "network_history_v2.sql")
         if (oldVersion <= 2) executeAsset(db, "network_history_v3.sql")
         if (oldVersion <= 3) executeAsset(db, "network_history_v4.sql")
-        executeAsset(db, "network_history_v5.sql")
+        if (oldVersion <= 4) executeAsset(db, "network_history_v5.sql")
+        executeAsset(db, "network_history_v6.sql")
     }
 
     @Synchronized
@@ -332,10 +334,41 @@ internal class NetworkHistoryStore(context: Context) :
         }
 
     @Synchronized
+    fun appendTcpAudit(scope: String, at: Long, devices: List<com.langhost.data.model.Device>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("tcp_audit","checked_at < ? OR checked_at > ?",arrayOf((at-HISTORY_RETENTION_MS).toString(),at.toString()))
+            val previous = db.rawQuery("SELECT id FROM tcp_audit WHERE scope=? ORDER BY checked_at DESC,id DESC LIMIT 1",arrayOf(scope)).use { if(it.moveToFirst()) it.getLong(0) else null }
+            val id = db.insertOrThrow("tcp_audit",null,ContentValues().apply { put("scope",scope); put("checked_at",at) })
+            devices.filter { it.networkScope == scope }.groupBy { archivedIdentity(it) }.forEach { (identity, rows) ->
+                val device = rows.singleOrNull() ?: return@forEach
+                if(identity == null) return@forEach
+                device.auditedPortResults.groupBy { it.port }.values.mapNotNull { it.singleOrNull() }.forEach { result ->
+                    val prior = previous?.let { old -> db.rawQuery("SELECT status FROM tcp_observation WHERE audit_id=? AND identity=? AND address=? AND port=?",arrayOf(old.toString(),identity,device.ip,result.port.toString())).use { if(it.moveToFirst()) it.getString(0) else null } }
+                    db.insertOrThrow("tcp_observation",null,ContentValues().apply {
+                        put("audit_id",id); put("identity",identity); put("address",device.ip); put("port",result.port); put("status",result.status.name)
+                        put("new_open",if(isNewTcpOpen(prior,result.status)) 1 else 0)
+                    })
+                }
+            }
+            db.execSQL("DELETE FROM tcp_audit WHERE id NOT IN (SELECT id FROM tcp_audit ORDER BY checked_at DESC,id DESC LIMIT 64)")
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    @Synchronized
+    fun readTcpDrift(scope: String, now: Long): List<TcpDrift> =
+        readableDatabase.rawQuery("SELECT a.checked_at,o.address,o.port FROM tcp_observation o JOIN tcp_audit a ON a.id=o.audit_id WHERE a.scope=? AND a.checked_at BETWEEN ? AND ? AND o.new_open=1 ORDER BY a.checked_at DESC,a.id DESC,o.address,o.port LIMIT 30",arrayOf(scope,(now-HISTORY_RETENTION_MS).toString(),now.toString())).use { c ->
+            buildList { while(c.moveToNext()) add(TcpDrift(c.getLong(0),c.getString(1),c.getInt(2))) }
+        }
+
+    @Synchronized
     fun clear() {
         val db = writableDatabase
         db.beginTransaction()
         try {
+            db.delete("tcp_audit", null, null)
             db.delete("doctor_session", null, null)
             db.delete("network_baseline", null, null)
             db.delete("scan_session", null, null)
