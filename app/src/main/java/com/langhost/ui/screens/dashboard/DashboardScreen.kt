@@ -1,6 +1,12 @@
 package com.langhost.ui.screens.dashboard
 
 import android.Manifest
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Surface
+import com.langhost.R
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -93,6 +99,7 @@ import com.langhost.ui.theme.AmbientBlue
 @Composable
 fun DashboardScreen(
     onNavigateToDevices: () -> Unit,
+    onDeviceClick: (String) -> Unit = {},
     onNavigateToSettings: () -> Unit = {},
     onNavigateToNearbyWifi: () -> Unit = {},
     onNavigateToSecurity: () -> Unit = {},
@@ -124,21 +131,15 @@ fun DashboardScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            NetworkOrbit(isConnected = network.isConnected, modifier = Modifier.size(30.dp))
-                            Text(
-                                "LanGhost",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = TextPrimary
-                            )
+                    Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                        Image(painterResource(R.drawable.ic_ghost_brand),null,Modifier.size(44.dp))
+                        Column {
+                            Row {
+                                Text("Lan",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold,color=TextPrimary)
+                                Text("Ghost",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold,color=Primary)
+                            }
+                            Text("NETWORK INTELLIGENCE",style=MaterialTheme.typography.labelSmall,color=TextSecondary)
                         }
-                        Text(
-                            "NETWORK INTELLIGENCE",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary
-                        )
                     }
                 },
                 actions = {
@@ -161,7 +162,7 @@ fun DashboardScreen(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentAlignment = Alignment.TopCenter
         ) {
-            val isWideLayout = maxWidth >= 840.dp
+            val isWideLayout = maxWidth >= 620.dp
             Column(
                 modifier = Modifier
                     .widthIn(max = 1120.dp)
@@ -174,7 +175,7 @@ fun DashboardScreen(
                         )
                     )
                     .padding(horizontal = if (isWideLayout) 32.dp else LanGhostSpacing.md, vertical = LanGhostSpacing.lg),
-                verticalArrangement = Arrangement.spacedBy(LanGhostSpacing.xl)
+                verticalArrangement = Arrangement.spacedBy(LanGhostSpacing.md)
             ) {
             PageHeading(
                 title = "Обзор сети",
@@ -203,34 +204,31 @@ fun DashboardScreen(
                 )
             }
 
-            Ipv6NetworkPanel(network, state.scanCoverage.ipv6, appSettings.maskNetworkIdentifiers)
-            androidx.compose.runtime.key(network.bssid, network.ssid, network.gateway, network.ipAddress, network.netmask, network.transport, network.isConnected) {
-                com.langhost.ui.components.NetworkHistoryPanel(viewModel, state.lastScanTime, state.isScanning, appSettings.maskNetworkIdentifiers, com.langhost.data.trustedHistoryScope(network))
+            val hero: @Composable () -> Unit = {
+                Surface(shape=CutCornerShape(16.dp),color=Surface,border=BorderStroke(1.dp,Border)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                        StatusBadge(if(network.isConnected) "Подключено" else "Нет связи",if(network.isConnected) StatusTone.Success else StatusTone.Warning)
+                        Text(if(network.isConnected) network.ssid.ifBlank { "Локальная сеть" } else "Нет активной сети",style=MaterialTheme.typography.headlineMedium,color=TextPrimary,fontWeight=FontWeight.Bold)
+                        Text(PrivacyFormatter.ip(network.ipAddress,appSettings.maskNetworkIdentifiers)+" · "+network.transport.name,style=TechnicalTypography,color=TextSecondary)
+                        GhostRadar(state.devices.filter { network.isConnected },state.isScanning,appSettings.maskNetworkIdentifiers,onDeviceClick,onNavigateToTopology)
+                        ScanControl(state.isScanning,scanProgress,{viewModel.cancelScan()},state.lastScanTime>0L,permissionState.allPermissionsGranted) {
+                            if(permissionState.allPermissionsGranted) viewModel.startScan() else permissionState.launchMultiplePermissionRequest()
+                        }
+                    }
+                }
             }
-
-            if (isWideLayout) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(LanGhostSpacing.xl),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1.15f),
-                        verticalArrangement = Arrangement.spacedBy(LanGhostSpacing.lg)
-                    ) {
-                        NetworkOverview(
-                            isConnected = network.isConnected,
-                            ssid = network.ssid,
-                            gateway = PrivacyFormatter.ip(network.gateway, appSettings.maskNetworkIdentifiers),
-                            ipAddress = PrivacyFormatter.ip(network.ipAddress, appSettings.maskNetworkIdentifiers),
-                            channel = network.channel
-                        )
-                        DashboardMetrics(
-                            totalDevices = state.devices.size,
-                            onlineDevices = if (state.devices.isEmpty() && state.lastScanTime == 0L) null
-                                else state.devices.count { it.isOnline },
-                            signalDbm = network.signalDbm
-                        )
+            val metrics: @Composable () -> Unit = {
+                DashboardMetrics(state.devices.size,if(state.lastScanTime==0L) null else state.devices.count { it.isOnline },network.signalDbm)
+                ShortcutTile("Безопасность сети","Открыть результаты проверок",Icons.Default.Shield,onNavigateToSecurity,Modifier.fillMaxWidth())
+                ShortcutTile("Диагностика","Проверить качество соединения",Icons.Default.Build,onNavigateToUtilities,Modifier.fillMaxWidth())
+            }
+            if(isWideLayout) {
+                Row(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.Top) {
+                    Column(Modifier.weight(1.2f)) { hero() }
+                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(12.dp)) { metrics() }
+                }
+            } else { hero(); metrics() }
+            WorkspaceShortcuts(onNavigateToDevices,onNavigateToTopology,onNavigateToSecurity,onNavigateToTools)
                         if (state.scanCoverage.scannedAt > 0L) {
                             CoveragePanel(
                                 checked = state.scanCoverage.checkedAddresses,
@@ -249,80 +247,11 @@ fun DashboardScreen(
                                 reachabilityStatus = state.scanCoverage.reachabilityStatus
                             )
                         }
-                    }
-                    Column(
-                        modifier = Modifier.weight(0.85f),
-                        verticalArrangement = Arrangement.spacedBy(LanGhostSpacing.lg)
-                    ) {
-                        ScanControl(
-                            isScanning = state.isScanning,
-                            progress = scanProgress,
-                            onCancel = { viewModel.cancelScan() },
-                            hasScanned = state.lastScanTime > 0L,
-                            permissionGranted = permissionState.allPermissionsGranted,
-                            onScan = {
-                                if (permissionState.allPermissionsGranted) viewModel.startScan()
-                                else permissionState.launchMultiplePermissionRequest()
-                            }
-                        )
-                        WorkspaceShortcuts(
-                            onDevices = onNavigateToDevices,
-                            onTopology = onNavigateToTopology,
-                            onSecurity = onNavigateToSecurity,
-                            onTools = onNavigateToTools
-                        )
-                    }
-                }
-            } else {
-                NetworkOverview(
-                    isConnected = network.isConnected,
-                    ssid = network.ssid,
-                    gateway = PrivacyFormatter.ip(network.gateway, appSettings.maskNetworkIdentifiers),
-                    ipAddress = PrivacyFormatter.ip(network.ipAddress, appSettings.maskNetworkIdentifiers),
-                    channel = network.channel
-                )
-                DashboardMetrics(
-                    totalDevices = state.devices.size,
-                    onlineDevices = if (state.devices.isEmpty() && state.lastScanTime == 0L) null
-                        else state.devices.count { it.isOnline },
-                    signalDbm = network.signalDbm
-                )
-                ScanControl(
-                    isScanning = state.isScanning,
-                            progress = scanProgress,
-                            onCancel = { viewModel.cancelScan() },
-                    hasScanned = state.lastScanTime > 0L,
-                    permissionGranted = permissionState.allPermissionsGranted,
-                    onScan = {
-                        if (permissionState.allPermissionsGranted) viewModel.startScan()
-                        else permissionState.launchMultiplePermissionRequest()
-                    }
-                )
-                if (state.scanCoverage.scannedAt > 0L) {
-                    CoveragePanel(
-                        checked = state.scanCoverage.checkedAddresses,
-                                 planned = state.scanCoverage.plannedAddresses,
-                                 tcpChecked = state.scanCoverage.tcpCheckedAddresses,
-                                 unavailable = state.scanCoverage.unavailableAddresses,
-                                 attempts = state.scanCoverage.hostProbeAttempts,
-                        total = state.scanCoverage.totalUsableAddresses,
-                        percent = state.scanCoverage.coveragePercent,
-                        subnet = state.scanCoverage.subnetCidr,
-                        truncated = state.scanCoverage.truncated,
-                        arpStatus = state.scanCoverage.arpStatus,
-                        tcpStatus = state.scanCoverage.tcpStatus,
-                        dnsSdStatus = state.scanCoverage.dnsSdStatus,
-                        ssdpStatus = state.scanCoverage.ssdpStatus,
-                        reachabilityStatus = state.scanCoverage.reachabilityStatus
-                    )
-                }
-                WorkspaceShortcuts(
-                    onDevices = onNavigateToDevices,
-                    onTopology = onNavigateToTopology,
-                    onSecurity = onNavigateToSecurity,
-                    onTools = onNavigateToTools
-                )
+            Ipv6NetworkPanel(network, state.scanCoverage.ipv6, appSettings.maskNetworkIdentifiers)
+            androidx.compose.runtime.key(network.bssid, network.ssid, network.gateway, network.ipAddress, network.netmask, network.transport, network.isConnected) {
+                com.langhost.ui.components.NetworkHistoryPanel(viewModel, state.lastScanTime, state.isScanning, appSettings.maskNetworkIdentifiers, com.langhost.data.trustedHistoryScope(network))
             }
+
             Spacer(modifier = Modifier.height(LanGhostSpacing.xs))
             }
         }
@@ -471,7 +400,7 @@ private fun ScanControl(
         onClick = onScan,
         enabled = !isScanning && !progress.running,
         modifier = Modifier.fillMaxWidth().height(58.dp),
-        shape = RoundedCornerShape(18.dp),
+        shape = CutCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = Primary,
             contentColor = OnPrimary,

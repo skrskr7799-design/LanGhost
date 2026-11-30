@@ -222,6 +222,7 @@ private fun AppNavGraph(
         composable(Routes.DASHBOARD) {
             DashboardScreen(
                 onNavigateToDevices = { navController.navigate(Routes.DEVICES) },
+                onDeviceClick = { navController.navigate(Routes.deviceDetail(it)) },
                 onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
                 onNavigateToNearbyWifi = { navController.navigate(Routes.NEARBY_WIFI) },
                 onNavigateToSecurity = { navController.navigate(Routes.SECURITY) },
