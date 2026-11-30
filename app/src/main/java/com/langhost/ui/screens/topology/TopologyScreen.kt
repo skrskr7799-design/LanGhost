@@ -109,7 +109,7 @@ fun TopologyScreen(
 ) {
     val context = LocalContext.current
     val repository = remember { NetworkRepository.getInstance(context) }
-    val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsStateWithLifecycle(initial = AppSettingsData())
+    val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsStateWithLifecycle(initialValue = AppSettingsData())
     val inventory by repository.devices.collectAsStateWithLifecycle()
     val network by repository.networkInfo.collectAsStateWithLifecycle()
     val isScanning by repository.isScanning.collectAsStateWithLifecycle()
