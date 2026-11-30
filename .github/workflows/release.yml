@@ -1,16 +1,14 @@
 name: Release APK
 
 on:
-  push:
-    tags:
-      - "v*"
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   release:
-    name: Build and publish release
+    name: Build and verify signed release
     runs-on: ubuntu-latest
     env:
       ANDROID_HOME: ${{ github.workspace }}/android-sdk
@@ -59,11 +57,30 @@ jobs:
         run: |
           ./gradlew --no-daemon --stacktrace :app:lintRelease :app:testDebugUnitTest :app:assembleRelease
 
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+      - name: Sign and verify APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.LANGHOST_KEYSTORE_BASE64 }}
+          KS_PASSWORD: ${{ secrets.LANGHOST_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_BASE64"
+          test -n "$KS_PASSWORD"
+          umask 077
+          ks="$(mktemp)"
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ks"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p dist
+          "$tools/zipalign" -p -f 4 app/build/outputs/apk/release/app-release-unsigned.apk dist/aligned.apk
+          "$tools/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias langhost --ks-pass env:KS_PASSWORD --key-pass env:KS_PASSWORD --out dist/LanGhost-1.0.0.apk dist/aligned.apk
+          rm dist/aligned.apk
+          "$tools/apksigner" verify --verbose --print-certs dist/LanGhost-1.0.0.apk
+          (cd dist && sha256sum LanGhost-1.0.0.apk > SHA256SUMS.txt)
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v4
         with:
-          generate_release_notes: true
-          files: |
-            app/build/outputs/apk/release/*.apk
-            app/src/main/assets/ieee_mac_registry.json
-            app/src/main/assets/ieee_mac_registry.tsv
+          name: langhost-signed-release
+          path: |
+            dist/*.apk
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
