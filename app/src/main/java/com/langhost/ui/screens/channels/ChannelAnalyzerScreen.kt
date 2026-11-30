@@ -63,7 +63,13 @@ fun ChannelAnalyzerScreen(onBack: () -> Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.NEARBY_WIFI_DEVICES)
     }
     val permissionState = rememberMultiplePermissionsState(permissions)
-    val advice = remember(networks, network.channel) { ChannelAnalyzer.analyze(networks, network.channel) }
+    var elapsed by remember { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
+    LaunchedEffect(Unit) { while(true) { elapsed = android.os.SystemClock.elapsedRealtime(); kotlinx.coroutines.delay(15000) } }
+    val freshNetworks = remember(networks,elapsed) { networks.filter { com.langhost.data.wifiObservationAge(it.observedElapsedMs,elapsed)?.let { age -> age <= 300000 } == true } }
+    val advice = remember(freshNetworks, network.channel) { ChannelAnalyzer.analyze(freshNetworks, network.channel) }
+    val samples by repo.wifiSignalSamples.collectAsState()
+    val trustedScope = com.langhost.data.trustedHistoryScope(network)
+    val recommendations = com.langhost.data.wifiRecommendations(freshNetworks,network.bssid, samples.filter { it.scope == trustedScope && it.bssid.equals(network.bssid,true) && elapsed-it.elapsedMs in 0..1800000 },completed && scanTime > 0 && !scanning)
 
     fun scan() {
         scanError = null
@@ -129,7 +135,8 @@ fun ChannelAnalyzerScreen(onBack: () -> Unit) {
                         SpectrumIntro(network, networks.size, fresh, completed, scanning, lastScan, scanError, ::scan, !permissionState.allPermissionsGranted, { permissionState.launchMultiplePermissionRequest() })
                         BandSelector(selectedBand, { selectedBand = it })
                         SpectrumPanel(loads, best, network.channel, selectedBand)
-                        RecommendationPanel(advice.recommendation, best, selectedBand, networks.size, completed)
+                        RecommendationPanel(advice.recommendation, best, selectedBand, freshNetworks.size, completed && freshNetworks.isNotEmpty() && !scanning)
+                        SmartWifiPanel(recommendations)
                     }
                     Column(Modifier.weight(0.85f).fillMaxHeight()) {
                         ChannelInventory(visibleLoads, best, network.channel, selectedBand, Modifier.fillMaxSize())
@@ -143,7 +150,8 @@ fun ChannelAnalyzerScreen(onBack: () -> Unit) {
                     SpectrumIntro(network, networks.size, fresh, completed, scanning, lastScan, scanError, ::scan, !permissionState.allPermissionsGranted, { permissionState.launchMultiplePermissionRequest() })
                     BandSelector(selectedBand, { selectedBand = it })
                     SpectrumPanel(loads, best, network.channel, selectedBand)
-                    RecommendationPanel(advice.recommendation, best, selectedBand, networks.size, completed)
+                    RecommendationPanel(advice.recommendation, best, selectedBand, freshNetworks.size, completed && freshNetworks.isNotEmpty() && !scanning)
+                        SmartWifiPanel(recommendations)
                     ChannelInventory(visibleLoads, best, network.channel, selectedBand)
                 }
             }
@@ -161,7 +169,7 @@ private fun SpectrumIntro(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("RADIO INTELLIGENCE / CHANNEL MAP", style = MaterialTheme.typography.labelSmall, color = AccentCyan, fontWeight = FontWeight.SemiBold)
-                    Text("Загрузка радиоэфира", style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                    Text("Оценка перекрытия каналов", style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
                 }
                 Icon(Icons.Default.Wifi, null, tint = AccentCyan, modifier = Modifier.size(30.dp))
             }
@@ -186,7 +194,7 @@ private fun SpectrumIntro(
             if (scanning) {
                 LoadingState(
                     title = "Обновляем радиоэфир",
-                    description = "Собираем доступные точки доступа и пересчитываем относительную загрузку каналов."
+                    description = "Собираем доступные точки доступа и пересчитываем оценочное перекрытие каналов."
                 )
             }
             if (needsPermission) {
@@ -362,5 +370,22 @@ private fun LegendDot(color: Color, label: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(color))
         Text(label, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+    }
+}
+
+@Composable
+private fun SmartWifiPanel(recommendations: List<com.langhost.data.WifiRecommendation>) {
+    Surface(color = Surface,shape = RoundedCornerShape(18.dp),border = BorderStroke(1.dp,Border)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Рекомендации по Wi-Fi",style = MaterialTheme.typography.titleMedium,color = TextPrimary)
+            recommendations.forEach { recommendation ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(recommendation.title,color = if(recommendation.review) Warning else TextPrimary,fontWeight = FontWeight.SemiBold)
+                    Text(recommendation.evidence,style = MaterialTheme.typography.bodySmall,color = TextSecondary)
+                    Text(recommendation.action,style = MaterialTheme.typography.bodySmall,color = TextPrimary)
+                }
+            }
+            Text("Настройки роутера не изменяются автоматически. Оценка не измеряет эфирное время, шум или скорость.",style = MaterialTheme.typography.bodySmall,color = TextTertiary)
+        }
     }
 }

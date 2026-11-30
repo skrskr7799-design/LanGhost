@@ -144,3 +144,6 @@ ScanResult monotonic observation timestamp, Android API 30+ advertised Wi-Fi sta
 
 ## LG-07.3 — session RSSI history
 Current trusted AP only, fresh updated manual scans, monotonic timestamps, duplicate rejection, 120 samples / 30 minutes in memory, median and range after three observations. No background scanning or persistent neighbor tracking. UI chart and two policy tests. Full redesign deferred.
+
+## LG-07.4 — evidence-based Wi-Fi recommendations
+Fresh per-observation data for channel analysis; cached fallback no longer marks latest scan complete. Current AP only security/signal advice, neighbor-only candidate comparison, no automatic router changes. Three policy tests. Physical validation and UI redesign remain. Stop before LG-08 for user design discussion.
