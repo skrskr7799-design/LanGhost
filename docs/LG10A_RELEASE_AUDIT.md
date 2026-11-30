@@ -5,3 +5,7 @@
 Baseline 17302f4: CI successful. Serialize snapshot reads and publication to prevent out-of-order refreshes on the same Android Network. Include DNS changes in route invalidation (conservative: inventory is also cleared). Check coroutine cancellation before evidence commit. Guard device history reads by route revision. Runtime concurrency tests remain pending.
 
 Open: review history write/clear coordination, accepted security audit endpoints, longest-prefix IPv6 route validation, background notification settings, privacy and lifecycle. No release or APK.
+
+## LG-10A.1A — second pass
+
+IPv6 verification now considers longest matching route and rejects conflicting best routes, including non-unicast routes on API 33+. Security audit archive and count use accepted endpoints only, captured timestamp, and route check before write. Empty or partial accepted inventory is not marked complete. History clear already shares scanMutex with inventory, security, manual ports and Doctor; database-level read/clear and acknowledgement atomicity remain for LG-10A.1C. Runtime tests pending.

@@ -381,11 +381,15 @@ class NetworkRepository(context: Context) {
                     val index = runCatching { java.net.NetworkInterface.getByName(iface)?.index ?: -1 }.getOrDefault(-1)
                     val address = scopedIpv6Target(raw, iface, index)
                     // A matching advertised prefix alone does not establish an on-link route.
-                    val onLink = address != null && iface == networkInfo.interfaceName && link?.routes?.any { candidate ->
-                        candidate.destination.prefixLength > 0 && candidate.destination.contains(address) &&
-                            (candidate.gateway == null || candidate.gateway?.isAnyLocalAddress == true) &&
-                            (candidate.`interface` == iface || candidate.`interface` == null)
-                    } == true
+                    val matching = if (address != null) link?.routes.orEmpty().filter { it.destination.contains(address) } else emptyList()
+                    val longest = matching.maxOfOrNull { it.destination.prefixLength }
+                    val best = matching.filter { it.destination.prefixLength == longest }
+                    val onLink = iface == networkInfo.interfaceName && longest != null && longest > 0 &&
+                        best.isNotEmpty() && best.all { candidate ->
+                            (android.os.Build.VERSION.SDK_INT < 33 || candidate.type == 1) &&
+                                (candidate.gateway == null || candidate.gateway?.isAnyLocalAddress == true) &&
+                                (candidate.`interface` == iface || candidate.`interface` == null)
+                        }
                     if (address != null && onLink) probeEngine.probeIpv6Target(address, networkScope)
                     else HostProbeOutcome.UNAVAILABLE
                 }
@@ -668,6 +672,8 @@ class NetworkRepository(context: Context) {
             refreshNetworkInfo()
             val scannedById = scanned.associateBy { it.stableId }
             var auditedPortCount = 0
+            var accepted = emptyList<Device>()
+            var auditTime = 0L
             val committed = commitIfCurrentNetwork(scanScope) {
                 // Merge only the dedicated audit result into the latest device snapshots. A manual
                 // detail scan, DHCP address change or customization may have updated the device
@@ -686,13 +692,16 @@ class NetworkRepository(context: Context) {
                 _devices.value.filter { it.networkScope == scanScope }.forEach { device ->
                     devicesCache[device.stableId] = device
                 }
-                _securityPortsScanCompleted.value = true
-                _securityPortsScanTime.value = System.currentTimeMillis()
-                auditedPortCount = scanned.sumOf { it.auditedPorts.size }
+                accepted = scanned.filter { observed -> _devices.value.any { sameObservedEndpoint(it, observed) } }
+                auditTime = System.currentTimeMillis()
+                _securityPortsScanCompleted.value = accepted.isNotEmpty() && accepted.size == targets.size
+                _securityPortsScanTime.value = if (_securityPortsScanCompleted.value) auditTime else 0L
+                auditedPortCount = accepted.sumOf { it.auditedPorts.size }
             }
-            if (committed && scanned.isNotEmpty() && trustedHistoryScope(_networkInfo.value) == scanScope) {
+            if (committed && accepted.isNotEmpty() && trustedHistoryScope(_networkInfo.value) == scanScope) {
                 try {
-                    historyStore.appendTcpAudit(scanScope,_securityPortsScanTime.value,scanned)
+                    requireScanNetwork()
+                    historyStore.appendTcpAudit(scanScope,auditTime,accepted)
                     _historyRevision.update { it + 1 }
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { historyWriteFailureScope = scanScope; _historyRevision.update { it + 1 } }
