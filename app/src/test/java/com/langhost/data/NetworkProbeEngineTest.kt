@@ -113,4 +113,19 @@ class NetworkProbeEngineTest {
             assertEquals(3, count.get())
         }
     }
+
+    @Test fun noValidPortsIsUnavailableNotNoResponse() = runBlocking {
+        val engine = NetworkProbeEngine({ 500 }, {})
+        assertEquals(HostProbeOutcome.UNAVAILABLE, engine.probeHostDetailed("127.0.0.1", 500, intArrayOf(0, 65536)))
+    }
+
+    @Test fun timeoutAndRouteFailureHaveDistinctOutcomes() = runBlocking {
+        fun engine(error: java.io.IOException) = NetworkProbeEngine({ 500 }, {}, {
+            object : java.net.Socket() {
+                override fun connect(endpoint: java.net.SocketAddress?, timeout: Int) { throw error }
+            }
+        })
+        assertEquals(HostProbeOutcome.NO_RESPONSE, engine(java.net.SocketTimeoutException()).probeHostDetailed("127.0.0.1", 500, intArrayOf(80)))
+        assertEquals(HostProbeOutcome.UNAVAILABLE, engine(java.net.NoRouteToHostException()).probeHostDetailed("127.0.0.1", 500, intArrayOf(80)))
+    }
 }

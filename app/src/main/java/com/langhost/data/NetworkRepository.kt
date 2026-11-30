@@ -82,7 +82,8 @@ class NetworkRepository(context: Context) {
     )
     private val discoveryEngine = NetworkDiscoveryEngine(
         probeHost = { ip, budgetMs -> probeEngine.probeHost(ip, budgetMs) },
-        ensureCurrentNetworkScope = { expectedScope -> ensureCurrentNetworkScope(expectedScope) }
+        ensureCurrentNetworkScope = { expectedScope -> ensureCurrentNetworkScope(expectedScope) },
+        detailedProbe = { ip, budgetMs -> probeEngine.probeHostDetailed(ip, budgetMs) }
     )
     private val deviceLifecycleEngine = DeviceLifecycleEngine()
 

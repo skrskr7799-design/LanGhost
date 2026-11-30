@@ -615,7 +615,7 @@ private fun CoverageAndPortsPanel(
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(if (subnet.isNotBlank()) "Подсеть $subnet" else "Подсеть не определена", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
-                if (truncated) Text("Диапазон ограничен", color = Warning, style = MaterialTheme.typography.bodySmall)
+                if (truncated) Text("Неполный охват", color = Warning, style = MaterialTheme.typography.bodySmall)
             }
             HorizontalDivider(color = Divider)
             Text("АУДИТ TCP-СЕРВИСОВ", style = MaterialTheme.typography.labelSmall, color = TextTertiary)

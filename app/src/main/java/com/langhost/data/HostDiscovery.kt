@@ -4,6 +4,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * Bounded host discovery orchestration.
@@ -44,7 +46,8 @@ internal object HostDiscovery {
                     } catch (error: Throwable) {
                         Result.failure(error)
                     }
-                    completed.send(index to outcome)
+                    // A cancelled child must report its terminal outcome even if send would suspend.
+                    completed.trySend(index to outcome)
                 }
             }
 
@@ -72,36 +75,64 @@ internal object HostDiscovery {
         timeoutMs: Int,
         beforeBatch: suspend () -> Unit = {},
         probe: suspend (ip: String, budgetMs: Int) -> Boolean
-    ): Set<String> {
-        require(maxConcurrency > 0) { "maxConcurrency must be positive" }
+    ): Set<String> = discoverDetailed(candidates, localIp, maxConcurrency, timeoutMs, beforeBatch) { ip, budget ->
+        if (probe(ip, budget)) HostProbeOutcome.RESPONDED else HostProbeOutcome.NO_RESPONSE
+    }.responsiveIps
+
+    suspend fun discoverDetailed(
+        candidates: List<String>,
+        localIp: String,
+        maxConcurrency: Int,
+        timeoutMs: Int,
+        beforeBatch: suspend () -> Unit = {},
+        probe: suspend (ip: String, budgetMs: Int) -> HostProbeOutcome
+    ): HostDiscoveryResult {
+        require(maxConcurrency > 0)
         val budget = timeoutMs.coerceIn(100, 500) * 2
-        val uniqueCandidates = candidates.asSequence().filter { it.isNotBlank() }.distinct().toList()
-
-        suspend fun runPass(targets: List<String>, passBudget: Int): Set<String> =
-            mapBounded(
-                items = targets,
-                maxConcurrency = maxConcurrency,
-                beforeBatch = beforeBatch
-            ) { ip ->
-                if (ip == localIp) {
-                    ip
-                } else {
-                    try {
-                        if (probe(ip, passBudget)) ip else null
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        null
-                    }
+        val uniqueCandidates = candidates.filter { it.isNotBlank() }.distinct()
+        val outcomes = linkedMapOf<String, HostProbeOutcome>()
+        val localIncluded = localIp in uniqueCandidates
+        var attempts = 0
+        suspend fun runPass(targets: List<String>, passBudget: Int) {
+            val pass = mapBounded(targets, maxConcurrency, beforeBatch) { ip ->
+                currentCoroutineContext().ensureActive()
+                val outcome = if (ip == localIp) HostProbeOutcome.LOCAL else try {
+                    probe(ip, passBudget)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    HostProbeOutcome.UNAVAILABLE
                 }
-            }.filterNotNull().toSet()
-
-        val firstPass = runPass(uniqueCandidates, budget)
-        val retryCandidates = uniqueCandidates.filter { it != localIp && it !in firstPass }
-        if (retryCandidates.isEmpty()) return firstPass
-        // A short second attempt gives sleeping Wi-Fi clients another chance without
-        // doubling the full per-host timeout budget.
-        val secondPass = runPass(retryCandidates, budget.coerceAtMost(500))
-        return firstPass + secondPass
+                ip to outcome
+            }
+            attempts += pass.count { it.second != HostProbeOutcome.LOCAL }
+            pass.forEach { (ip, outcome) ->
+                val previous = outcomes[ip]
+                // A retry must not erase a completed first attempt.
+                if (previous != HostProbeOutcome.RESPONDED &&
+                    (previous != HostProbeOutcome.NO_RESPONSE || outcome == HostProbeOutcome.RESPONDED)) {
+                    outcomes[ip] = outcome
+                }
+            }
+        }
+        runPass(uniqueCandidates, budget)
+        val retry = uniqueCandidates.filter { it != localIp && outcomes[it] != HostProbeOutcome.RESPONDED }
+        if (retry.isNotEmpty()) runPass(retry, budget.coerceAtMost(500))
+        return HostDiscoveryResult(outcomes, attempts, localIncluded)
     }
+}
+
+internal enum class HostProbeOutcome { LOCAL, RESPONDED, NO_RESPONSE, UNAVAILABLE }
+
+internal data class HostDiscoveryResult(
+    val outcomes: Map<String, HostProbeOutcome>,
+    val hostAttempts: Int,
+    val localIncluded: Boolean
+) {
+    val responsiveIps: Set<String> get() = outcomes.filterValues {
+        it == HostProbeOutcome.RESPONDED || it == HostProbeOutcome.LOCAL
+    }.keys
+    val checkedAddresses: Int get() = outcomes.count { it.value != HostProbeOutcome.UNAVAILABLE }
+    val unavailableAddresses: Int get() = outcomes.count { it.value == HostProbeOutcome.UNAVAILABLE }
+    val tcpCheckedAddresses: Int get() = checkedAddresses - if (localIncluded) 1 else 0
 }

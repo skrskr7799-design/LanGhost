@@ -16,7 +16,8 @@ import kotlinx.coroutines.coroutineScope
  */
 internal class NetworkDiscoveryEngine(
     private val probeHost: suspend (ip: String, budgetMs: Int) -> Boolean,
-    private val ensureCurrentNetworkScope: suspend (expectedScope: String) -> Unit
+    private val ensureCurrentNetworkScope: suspend (expectedScope: String) -> Unit,
+    private val detailedProbe: (suspend (String, Int) -> HostProbeOutcome)? = null
 ) {
     suspend fun discover(
         localIp: String,
@@ -41,18 +42,25 @@ internal class NetworkDiscoveryEngine(
 
         // ARP tables can contain entries for other interfaces and subnets.
         val scopedArpEntries = subnet?.let { currentSubnet ->
-            arpEntries.filterKeys(currentSubnet::contains)
+            arpEntries.filterKeys(currentSubnet::isUsableHost)
         }.orEmpty()
 
-        val candidates = subnet?.hostAddresses(maxTargets, localIp).orEmpty()
-        val discoveredIps = HostDiscovery.discover(
+        val candidates = subnet?.let { prioritizedCandidates(it, localIp, gateway, scopedArpEntries.keys, maxTargets) }.orEmpty()
+        return coroutineScope {
+        // Protocol listeners start immediately, while bounded TCP probing is in progress.
+        val nsdJob = async { optionalSource(subnet != null, discoverNsdServiceIps) }
+        val ssdpJob = async { optionalSource(subnet != null, discoverSsdpServiceIps) }
+        val tcp = HostDiscovery.discoverDetailed(
             candidates = candidates,
             localIp = localIp,
             maxConcurrency = maxConcurrency,
             timeoutMs = timeoutMs,
             beforeBatch = { ensureCurrentNetworkScope(networkScope) },
-            probe = probeHost
+            probe = detailedProbe ?: { ip, budget ->
+                if (probeHost(ip, budget)) HostProbeOutcome.RESPONDED else HostProbeOutcome.NO_RESPONSE
+            }
         )
+        val discoveredIps = tcp.responsiveIps
         // TCP connection attempts also trigger kernel neighbor resolution for candidate IPs.
         // Re-read the active interface's ARP table afterwards so hosts that answer ARP but
         // expose none of the probed TCP services are not silently omitted from inventory.
@@ -60,26 +68,6 @@ internal class NetworkDiscoveryEngine(
         ensureCurrentNetworkScope(networkScope)
         val supplemental = coroutineScope {
             val arpRefresh = async { refreshArpEntries() }
-            val nsdDiscovery = async {
-                try {
-                    if (subnet != null) discoverNsdServiceIps() else DiscoverySourceResult(emptySet(), DiscoverySourceStatus.NOT_RUN)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    // Optional DNS-SD must not discard successful ARP/TCP evidence.
-                    DiscoverySourceResult(emptySet(), DiscoverySourceStatus.UNAVAILABLE)
-                }
-            }
-            val ssdpDiscovery = async {
-                try {
-                    if (subnet != null) discoverSsdpServiceIps() else DiscoverySourceResult(emptySet(), DiscoverySourceStatus.NOT_RUN)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    // Optional SSDP must not discard successful ARP/TCP/DNS-SD evidence.
-                    DiscoverySourceResult(emptySet(), DiscoverySourceStatus.UNAVAILABLE)
-                }
-            }
             val reachabilityDiscovery = async {
                 try {
                     val unresolved = candidates.filter { it != localIp && it !in discoveredIps }
@@ -95,24 +83,24 @@ internal class NetworkDiscoveryEngine(
             }
             SupplementalDiscoveryResults(
                 arpEntries = arpRefresh.await(),
-                nsd = nsdDiscovery.await(),
-                ssdp = ssdpDiscovery.await(),
+                nsd = nsdJob.await(),
+                ssdp = ssdpJob.await(),
                 reachability = reachabilityDiscovery.await()
             )
         }
         ensureCurrentNetworkScope(networkScope)
         val scopedNsdServiceIps = subnet?.let { currentSubnet ->
-            supplemental.nsd.value.asSequence().filter(currentSubnet::contains).take(MAX_NSD_HOSTS).toSet()
+            supplemental.nsd.value.asSequence().filter(currentSubnet::isUsableHost).take(MAX_NSD_HOSTS).toSet()
         }.orEmpty()
         val scopedSsdpServiceIps = subnet?.let { currentSubnet ->
-            supplemental.ssdp.value.asSequence().filter(currentSubnet::contains).take(MAX_SSDP_HOSTS).toSet()
+            supplemental.ssdp.value.asSequence().filter(currentSubnet::isUsableHost).take(MAX_SSDP_HOSTS).toSet()
         }.orEmpty()
         val scopedReachabilityIps = subnet?.let { currentSubnet ->
-            supplemental.reachability.value.asSequence().filter(currentSubnet::contains)
+            supplemental.reachability.value.asSequence().filter(currentSubnet::isUsableHost)
                 .take(MAX_REACHABILITY_HOSTS).toSet()
         }.orEmpty()
         val allArpEntries = (scopedArpEntries + (subnet?.let { currentSubnet ->
-            supplemental.arpEntries.filterKeys(currentSubnet::contains)
+            supplemental.arpEntries.filterKeys(currentSubnet::isUsableHost)
         }.orEmpty()))
         val endpoints = (allArpEntries.keys + discoveredIps + scopedNsdServiceIps + scopedSsdpServiceIps + scopedReachabilityIps + setOf(localIp, gateway).filter {
             it != "0.0.0.0" && it != "—" && it.isNotBlank()
@@ -120,9 +108,13 @@ internal class NetworkDiscoveryEngine(
 
         val coverage = ScanCoverage(
             subnetCidr = subnet?.let { "${it.networkAddressString()}/${it.prefixLength}" }.orEmpty(),
-            checkedAddresses = candidates.size,
+            checkedAddresses = tcp.checkedAddresses,
+            plannedAddresses = candidates.size,
+            tcpCheckedAddresses = tcp.tcpCheckedAddresses,
+            unavailableAddresses = tcp.unavailableAddresses,
+            hostProbeAttempts = tcp.hostAttempts,
             totalUsableAddresses = subnet?.usableHostCount ?: 0L,
-            truncated = subnet != null && candidates.size.toLong() < subnet.usableHostCount,
+            truncated = subnet != null && tcp.checkedAddresses.toLong() < subnet.usableHostCount,
             networkScope = networkScope,
             arpObservedHosts = allArpEntries.size,
             tcpResponsiveHosts = (discoveredIps - localIp).size,
@@ -133,13 +125,15 @@ internal class NetworkDiscoveryEngine(
             ssdpStatus = supplemental.ssdp.status,
             reachabilityStatus = supplemental.reachability.status,
             tcpStatus = when {
-                subnet == null || candidates.isEmpty() -> DiscoverySourceStatus.NOT_RUN
+                subnet == null || candidates.none { it != localIp } -> DiscoverySourceStatus.NOT_RUN
+                tcp.tcpCheckedAddresses == 0 -> DiscoverySourceStatus.UNAVAILABLE
+                tcp.unavailableAddresses > 0 -> DiscoverySourceStatus.PARTIAL
                 (discoveredIps - localIp).isNotEmpty() -> DiscoverySourceStatus.RESPONDED
                 else -> DiscoverySourceStatus.NO_RESPONSES
             }
         )
 
-        return NetworkDiscoverySnapshot(
+        NetworkDiscoverySnapshot(
             ips = endpoints,
             // HostDiscovery includes the local address without probing it; it is not a TCP response.
             tcpResponsiveIps = discoveredIps - localIp,
@@ -156,7 +150,23 @@ internal class NetworkDiscoveryEngine(
                     evidenceLists.flatten().distinct().take(MAX_PROTOCOL_EVIDENCE_PER_HOST)
                 }
         )
+        }
     }
+}
+
+private suspend fun optionalSource(enabled: Boolean, discover: suspend () -> DiscoverySourceResult<Set<String>>): DiscoverySourceResult<Set<String>> {
+    if (!enabled) return DiscoverySourceResult(emptySet(), DiscoverySourceStatus.NOT_RUN)
+    return try { discover() } catch (cancelled: CancellationException) { throw cancelled }
+    catch (_: Exception) { DiscoverySourceResult(emptySet(), DiscoverySourceStatus.UNAVAILABLE) }
+}
+
+/** Prioritize local address, gateway and known neighbors without exceeding the same hard cap. */
+internal fun prioritizedCandidates(subnet: Ipv4Subnet, local: String, gateway: String, neighbors: Set<String>, limit: Int): List<String> {
+    require(limit >= 0)
+    if (limit == 0) return emptyList()
+    return sequenceOf(local, gateway).plus(neighbors.asSequence().sortedBy { Ipv4Subnet.parseAddress(it) ?: Long.MAX_VALUE })
+        .plus(subnet.hostAddresses(limit, local).asSequence())
+        .filter(subnet::isUsableHost).distinct().take(limit).toList()
 }
 
 private const val MAX_NSD_HOSTS = 256

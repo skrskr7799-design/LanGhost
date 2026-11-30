@@ -24,7 +24,13 @@ data class ScanCoverage(
     val tcpStatus: DiscoverySourceStatus = DiscoverySourceStatus.NOT_RUN,
     val dnsSdStatus: DiscoverySourceStatus = DiscoverySourceStatus.NOT_REPORTED,
     val ssdpStatus: DiscoverySourceStatus = DiscoverySourceStatus.NOT_REPORTED,
-    val reachabilityStatus: DiscoverySourceStatus = DiscoverySourceStatus.NOT_REPORTED
+    val reachabilityStatus: DiscoverySourceStatus = DiscoverySourceStatus.NOT_REPORTED,
+    /** Planned addresses vs completed TCP host checks (local interface is counted separately). */
+    val plannedAddresses: Int = 0,
+    val tcpCheckedAddresses: Int = 0,
+    val unavailableAddresses: Int = 0,
+    /** Host-level attempts including retries, not individual sockets. */
+    val hostProbeAttempts: Int = 0
 ) {
     val coveragePercent: Int
         get() = if (totalUsableAddresses <= 0L) 0 else

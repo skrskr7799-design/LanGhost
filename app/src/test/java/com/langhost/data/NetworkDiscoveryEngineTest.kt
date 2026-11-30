@@ -546,4 +546,35 @@ class NetworkDiscoveryEngineTest {
     }
 
 
+
+    @Test fun protocolDiscoveryStartsBeforeTcpCompletes() = runBlocking {
+        val nsd = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val ssdp = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val result = kotlinx.coroutines.withTimeout(2_000) {
+            NetworkDiscoveryEngine({ _, _ -> nsd.await(); ssdp.await(); true }, {}).discover(
+                "10.0.0.2", "10.0.0.1", "255.255.255.248", emptyMap(), "scope", 150, 3, 2,
+                discoverNsdServiceIps = { nsd.complete(Unit); DiscoverySourceResult(emptySet(), DiscoverySourceStatus.NO_RESPONSES) },
+                discoverSsdpServiceIps = { ssdp.complete(Unit); DiscoverySourceResult(emptySet(), DiscoverySourceStatus.NO_RESPONSES) }
+            )
+        }
+        assertEquals(2, result.coverage.tcpCheckedAddresses)
+    }
+
+    @Test fun failedRouteChecksAreNotCountedAsCoverage() = runBlocking {
+        val result = NetworkDiscoveryEngine({ _, _ -> false }, {}, { ip, _ ->
+            if (ip == "10.0.0.1") HostProbeOutcome.RESPONDED else HostProbeOutcome.UNAVAILABLE
+        }).discover("10.0.0.2", "10.0.0.1", "255.255.255.248", emptyMap(), "scope", 150, 6, 2)
+        assertEquals(6, result.coverage.plannedAddresses)
+        assertEquals(2, result.coverage.checkedAddresses)
+        assertEquals(4, result.coverage.unavailableAddresses)
+        assertEquals(DiscoverySourceStatus.PARTIAL, result.coverage.tcpStatus)
+        assertTrue(result.coverage.truncated)
+    }
+
+    @Test fun candidateBudgetPrioritizesGatewayAndKnownNeighbors() {
+        val subnet = com.langhost.data.network.Ipv4Subnet.fromAddressAndNetmask("10.0.8.20", "255.255.0.0")
+        val result = prioritizedCandidates(subnet, "10.0.8.20", "10.0.0.1", setOf("10.0.40.50", "192.168.1.1"), 4)
+        assertEquals(listOf("10.0.8.20", "10.0.0.1", "10.0.40.50"), result.take(3))
+        assertEquals(4, result.size)
+    }
 }

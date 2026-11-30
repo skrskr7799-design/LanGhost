@@ -17,6 +17,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -36,24 +37,29 @@ internal class NetworkProbeEngine(
         ip: String,
         budgetMs: Int,
         portsToTry: IntArray = DISCOVERY_PORTS
-    ): Boolean = withContext(Dispatchers.IO) {
+    ): Boolean = probeHostDetailed(ip, budgetMs, portsToTry) == HostProbeOutcome.RESPONDED
+
+    suspend fun probeHostDetailed(
+        ip: String,
+        budgetMs: Int,
+        portsToTry: IntArray = DISCOVERY_PORTS
+    ): HostProbeOutcome = withContext(Dispatchers.IO) {
         val boundedBudgetMs = budgetMs.coerceIn(100, 1_000)
-        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(boundedBudgetMs.toLong())
+        val connectTimeout = boundedBudgetMs.toLong().coerceAtMost(MAX_DISCOVERY_CONNECT_TIMEOUT_MS).toInt()
 
         // Probe candidate services concurrently: a silently filtered first port must not
         // consume the time budget before the remaining ports are attempted.
         val positiveEvidence = AtomicBoolean(false)
+        val timedOut = AtomicBoolean(false)
         val activeSockets = ConcurrentHashMap.newKeySet<Socket>()
         coroutineScope {
-            portsToTry.distinct().map { port ->
+            portsToTry.distinct().filter { it in 1..65535 }.map { port ->
                 async(Dispatchers.IO) {
                     discoveryProbeSemaphore.withPermit {
                         currentCoroutineContext().ensureActive()
                         if (positiveEvidence.get()) return@withPermit false
-                        val remainingNanos = deadline - System.nanoTime()
-                        if (remainingNanos <= 0L) return@withPermit false
-                        val remainingMs = TimeUnit.NANOSECONDS.toMillis(remainingNanos).coerceAtLeast(1L)
-                        val connectTimeout = remainingMs.coerceAtMost(MAX_DISCOVERY_CONNECT_TIMEOUT_MS).toInt()
+                        // Queue time is not network response time. Start the bounded connect
+                        // only after admission, instead of silently skipping queued targets.
                         val socket = createSocket()
                         activeSockets.add(socket)
                         var responded = false
@@ -64,6 +70,8 @@ internal class NetworkProbeEngine(
                             responded = true
                         } catch (cancelled: CancellationException) {
                             throw cancelled
+                        } catch (_: SocketTimeoutException) {
+                            timedOut.set(true)
                         } catch (error: ConnectException) {
                             // Only an explicit refusal proves the remote TCP stack responded.
                             // ConnectException can also represent routing/connectivity failures.
@@ -84,7 +92,12 @@ internal class NetworkProbeEngine(
                         responded
                     }
                 }
-            }.awaitAll().any { it } || positiveEvidence.get()
+            }.awaitAll()
+        }
+        when {
+            positiveEvidence.get() -> HostProbeOutcome.RESPONDED
+            timedOut.get() -> HostProbeOutcome.NO_RESPONSE
+            else -> HostProbeOutcome.UNAVAILABLE
         }
     }
 

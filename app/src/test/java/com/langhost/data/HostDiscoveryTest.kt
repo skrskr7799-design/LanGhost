@@ -1,6 +1,8 @@
 package com.langhost.data
 
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -200,4 +202,42 @@ class HostDiscoveryTest {
         assertEquals(2, attempts["192.168.1.3"]?.get())
     }
 
+
+    @Test fun detailedCoverageDistinguishesUnavailableAndNoResponse() = runBlocking {
+        val result = HostDiscovery.discoverDetailed(listOf("local", "a", "b", "c"), "local", 2, 150) { ip, _ ->
+            when (ip) {
+                "a" -> HostProbeOutcome.RESPONDED
+                "b" -> HostProbeOutcome.NO_RESPONSE
+                else -> HostProbeOutcome.UNAVAILABLE
+            }
+        }
+        assertEquals(3, result.checkedAddresses)
+        assertEquals(2, result.tcpCheckedAddresses)
+        assertEquals(1, result.unavailableAddresses)
+        assertEquals(5, result.hostAttempts)
+        assertEquals(setOf("local", "a"), result.responsiveIps)
+    }
+
+    @Test fun failedRetryDoesNotEraseEarlierCompletedCheck() = runBlocking {
+        var calls = 0
+        val result = HostDiscovery.discoverDetailed(listOf("a"), "local", 1, 150) { _, _ ->
+            if (++calls == 1) HostProbeOutcome.NO_RESPONSE else HostProbeOutcome.UNAVAILABLE
+        }
+        assertEquals(HostProbeOutcome.NO_RESPONSE, result.outcomes["a"])
+        assertEquals(2, result.hostAttempts)
+    }
+
+    @Test fun selfCancelledChildCannotHangBoundedMap() = runBlocking {
+        try {
+            kotlinx.coroutines.withTimeout(1_000) {
+                HostDiscovery.mapBounded(listOf(1), 1) {
+                    kotlinx.coroutines.currentCoroutineContext().cancel()
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                }
+            }
+            throw AssertionError("Expected cancellation")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            assertTrue(e !is kotlinx.coroutines.TimeoutCancellationException)
+        }
+    }
 }

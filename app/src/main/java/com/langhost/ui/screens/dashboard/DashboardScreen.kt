@@ -228,6 +228,10 @@ fun DashboardScreen(
                         if (state.scanCoverage.scannedAt > 0L) {
                             CoveragePanel(
                                 checked = state.scanCoverage.checkedAddresses,
+                                 planned = state.scanCoverage.plannedAddresses,
+                                 tcpChecked = state.scanCoverage.tcpCheckedAddresses,
+                                 unavailable = state.scanCoverage.unavailableAddresses,
+                                 attempts = state.scanCoverage.hostProbeAttempts,
                                 total = state.scanCoverage.totalUsableAddresses,
                                 percent = state.scanCoverage.coveragePercent,
                                 subnet = state.scanCoverage.subnetCidr,
@@ -287,6 +291,10 @@ fun DashboardScreen(
                 if (state.scanCoverage.scannedAt > 0L) {
                     CoveragePanel(
                         checked = state.scanCoverage.checkedAddresses,
+                                 planned = state.scanCoverage.plannedAddresses,
+                                 tcpChecked = state.scanCoverage.tcpCheckedAddresses,
+                                 unavailable = state.scanCoverage.unavailableAddresses,
+                                 attempts = state.scanCoverage.hostProbeAttempts,
                         total = state.scanCoverage.totalUsableAddresses,
                         percent = state.scanCoverage.coveragePercent,
                         subnet = state.scanCoverage.subnetCidr,
@@ -487,6 +495,10 @@ private fun ScanControl(
 @Composable
 private fun CoveragePanel(
     checked: Int,
+    planned: Int,
+    tcpChecked: Int,
+    unavailable: Int,
+    attempts: Int,
     total: Long,
     percent: Int,
     subnet: String,
@@ -535,9 +547,12 @@ private fun CoveragePanel(
                     color = TextTertiary
                 )
                 if (truncated) {
-                    Text("Лимит диапазона", style = MaterialTheme.typography.bodySmall, color = Warning)
+                    Text("Неполный охват", style = MaterialTheme.typography.bodySmall, color = Warning)
                 }
             }
+            Text("Запланировано: $planned · TCP проверено: $tcpChecked · попыток: $attempts", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            if (unavailable > 0) Text("Не удалось проверить адресов: $unavailable", style = MaterialTheme.typography.bodySmall, color = Warning)
+            Text("Локальный интерфейс учитывается отдельно; охват не гарантирует обнаружение всех устройств.", style = MaterialTheme.typography.labelSmall, color = TextTertiary)
             HorizontalDivider(color = Border.copy(alpha = 0.55f))
             Text("ДИАГНОСТИКА ИСТОЧНИКОВ", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
             SourceStatusRow("ARP-таблица", arpStatus)
