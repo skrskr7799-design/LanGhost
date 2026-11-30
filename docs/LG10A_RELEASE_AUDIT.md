@@ -37,3 +37,7 @@ Restore per-port scope checks in NetworkProbeEngine after securityProbeRecordsOp
 ## LG-10A.1D — UI lifecycle pass
 
 Use lifecycle-aware flow collection on devices, topology, nearby Wi-Fi and channel analyzer screens. VisibleClock pauses periodic updates below STARTED and refreshes immediately on resume, preserving wall/monotonic clock distinction. Per-row Wi-Fi clocks remain separate; shared clock and physical profiling remain follow-up work. No network probe changes.
+
+### LG-10A.1D final UI pass
+
+Nearby Wi-Fi shares one monotonic clock across lazy inventory cards and RSSI history, plus one wall clock for scan freshness. Pass State rather than its value to avoid clock-driven parent recomposition. Guard duplicate scan launches synchronously. Radar sweep reviewed: already conditional on scanning; background animation behavior still requires device verification. Physical profiling and UI acceptance remain pending.

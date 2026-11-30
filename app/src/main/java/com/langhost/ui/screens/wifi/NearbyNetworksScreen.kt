@@ -80,13 +80,14 @@ fun NearbyNetworksScreen(onBack: () -> Unit) {
     val permissionState = rememberMultiplePermissionsState(permissions)
 
     fun scan() {
+        if (scanning) return
         scanError = null
         if (!permissionState.allPermissionsGranted) {
             permissionState.launchMultiplePermissionRequest()
             return
         }
+        scanning = true
         scope.launch {
-            scanning = true
             try {
                 repo.scanNearbyNetworks()
                 if (repo.nearbyScanTime.value == 0L) scanError = "Android не обновил результаты. Данные могут быть устаревшими."
@@ -124,6 +125,7 @@ fun NearbyNetworksScreen(onBack: () -> Unit) {
     val strongest = networks.maxByOrNull { it.signalDbm }
     val lastScan = if (scanTime > 0L) SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(scanTime)) else "Нет данных"
     val wallNow by rememberVisibleClock()
+    val elapsedClock = rememberVisibleClock(monotonic = true)
     val fresh = scanCompleted && scanTime > 0L && wallNow - scanTime in 0L..300000L
 
     Scaffold(
@@ -160,7 +162,7 @@ fun NearbyNetworksScreen(onBack: () -> Unit) {
                             band, { band = it }, sort, { sort = it }, sortExpanded, { sortExpanded = it },
                             scanning, scanError, permissionState.allPermissionsGranted,
                             { permissionState.launchMultiplePermissionRequest() }, ::scan,
-                            Modifier.weight(1f)
+                            elapsedClock, Modifier.weight(1f)
                         )
                     }
                     Column(
@@ -168,7 +170,7 @@ fun NearbyNetworksScreen(onBack: () -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         WifiEnvironmentPanel(networks.size, count24, count5, count6, fresh, scanCompleted, scanning, lastScan, scanError, ::scan)
-                        WifiSignalPanel(visibleSamples)
+                        WifiSignalPanel(visibleSamples, elapsedClock)
                         WifiBandPanel("2.4 ГГц", networks.filter { it.frequencyBand == "2.4 GHz" },appSettings.maskNetworkIdentifiers)
                         WifiBandPanel("5 ГГц", networks.filter { it.frequencyBand == "5 GHz" },appSettings.maskNetworkIdentifiers)
                         WifiBandPanel("6 ГГц", networks.filter { it.frequencyBand == "6 GHz" },appSettings.maskNetworkIdentifiers)
@@ -182,7 +184,7 @@ fun NearbyNetworksScreen(onBack: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item { WifiEnvironmentPanel(networks.size, count24, count5, count6, fresh, scanCompleted, scanning, lastScan, scanError, ::scan) }
-                    item { WifiSignalPanel(visibleSamples) }
+                    item { WifiSignalPanel(visibleSamples, elapsedClock) }
                     item {
                         if (!permissionState.allPermissionsGranted) {
                             Button(onClick = { permissionState.launchMultiplePermissionRequest() }, modifier = Modifier.fillMaxWidth()) {
@@ -206,7 +208,7 @@ fun NearbyNetworksScreen(onBack: () -> Unit) {
                     if (filtered.isEmpty()) {
                         item { WifiEmptyState(if (networks.isEmpty()) "Сети ещё не обнаружены" else "Ничего не найдено", if (networks.isEmpty()) "Запусти сканирование, чтобы собрать сведения о точках доступа." else "Измени запрос или выбери другой диапазон.", Icons.Default.WifiOff) }
                     } else {
-                        items(filtered, key = { it.bssid }) { WifiNetworkCard(it, appSettings.maskNetworkIdentifiers) }
+                        items(filtered, key = { it.bssid }) { WifiNetworkCard(it, appSettings.maskNetworkIdentifiers, elapsedClock) }
                     }
                 }
             }
@@ -220,6 +222,7 @@ private fun NetworkInventory(
     query: String, onQuery: (String) -> Unit, band: WifiBandFilter, onBand: (WifiBandFilter) -> Unit,
     sort: WifiSort, onSort: (WifiSort) -> Unit, sortExpanded: Boolean, onSortExpanded: (Boolean) -> Unit,
     scanning: Boolean, error: String?, hasPermission: Boolean, onPermission: () -> Unit, onScan: () -> Unit,
+    elapsedClock: androidx.compose.runtime.State<Long>,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier) {
@@ -263,7 +266,7 @@ private fun NetworkInventory(
             if (filtered.isEmpty()) {
                 item { WifiEmptyState("Нет результатов", "Проверь фильтры или обнови сканирование.", Icons.Default.SearchOff) }
             } else {
-                items(filtered, key = { it.bssid }) { WifiNetworkCard(it, mask) }
+                items(filtered, key = { it.bssid }) { WifiNetworkCard(it, mask, elapsedClock) }
             }
         }
     }
@@ -405,9 +408,9 @@ private fun WifiEmptyState(title: String, message: String, icon: androidx.compos
 }
 
 @Composable
-private fun WifiNetworkCard(network: WifiNetwork, maskIdentifiers: Boolean) {
+private fun WifiNetworkCard(network: WifiNetwork, maskIdentifiers: Boolean, elapsedClock: androidx.compose.runtime.State<Long>) {
     val tone = signalColor(network.signalDbm)
-    val elapsed by rememberVisibleClock(monotonic = true)
+    val elapsed by elapsedClock
     val age = com.langhost.data.wifiObservationAge(network.observedElapsedMs, elapsed)
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -477,8 +480,8 @@ private fun signalDescription(dbm: Int) = when { dbm >= -50 -> "Отличный
 private fun signalBars(dbm: Int) = when { dbm >= -50 -> 5; dbm >= -60 -> 4; dbm >= -70 -> 3; dbm >= -80 -> 2; else -> 1 }
 
 @Composable
-private fun WifiSignalPanel(samples: List<com.langhost.data.WifiSignalSample>) {
-    val now by rememberVisibleClock(monotonic = true)
+private fun WifiSignalPanel(samples: List<com.langhost.data.WifiSignalSample>, elapsedClock: androidx.compose.runtime.State<Long>) {
+    val now by elapsedClock
     val recent = samples.filter { now-it.elapsedMs in 0..1800000 }
     val stats = com.langhost.data.wifiSignalStats(recent)
     Surface(color = Surface,shape = LanGhostShapes.card,border = BorderStroke(1.dp,Border)) {
