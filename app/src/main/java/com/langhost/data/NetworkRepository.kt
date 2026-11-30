@@ -22,11 +22,21 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
+import java.net.Socket
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.currentCoroutineContext
 import java.io.BufferedReader
 import java.io.FileReader
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
+
+// A scan captures the actual Android route, not just its logical inventory key.
+private class ScanRoute(val network: Network?, val generation: Long) :
+    AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<ScanRoute>
+}
 
 private data class ArpTableReadResult(
     val entries: Map<String, String>,
@@ -48,6 +58,7 @@ class NetworkRepository(context: Context) {
     )
     private val networkStateLock = Any()
     @Volatile private var publishedActiveNetwork: Network? = null
+    private var routeGeneration = 0L
     private val networkMonitor = AndroidNetworkMonitor(connectivityManager, wifiManager) {
         refreshNetworkInfo()
     }
@@ -56,7 +67,7 @@ class NetworkRepository(context: Context) {
         loadCustomization = { stableId, legacyIds ->
             devicePreferences.getCustomizationOnce(stableId, legacyIds)
         },
-        resolveHostname = { ip -> DeviceProbe.netBiosName(ip) },
+        resolveHostname = { ip -> DeviceProbe.netBiosName(ip, requireScanNetwork()) },
         lookupVendor = { mac -> lookupVendor(mac) }
     )
 
@@ -66,7 +77,8 @@ class NetworkRepository(context: Context) {
     private val scanMutex = Mutex()
     private val probeEngine = NetworkProbeEngine(
         scanTimeoutMs = { appSettings.getOnce().scanTimeoutMs },
-        ensureCurrentNetworkScope = { expectedScope -> ensureCurrentNetworkScope(expectedScope) }
+        ensureCurrentNetworkScope = { expectedScope -> ensureCurrentNetworkScope(expectedScope) },
+        createSocket = { createBoundScanSocket() }
     )
     private val discoveryEngine = NetworkDiscoveryEngine(
         probeHost = { ip, budgetMs -> probeEngine.probeHost(ip, budgetMs) },
@@ -132,6 +144,40 @@ class NetworkRepository(context: Context) {
 
     private fun currentNetworkScope(): String? = networkScope(_networkInfo.value)
 
+    private fun captureScanRoute(): ScanRoute {
+        refreshNetworkInfo()
+        return synchronized(networkStateLock) {
+            ScanRoute(publishedActiveNetwork, routeGeneration)
+        }
+    }
+
+    private fun routeMatchesLocked(route: ScanRoute): Boolean =
+        route.network != null && route.network == publishedActiveNetwork &&
+            route.network == connectivityManager.activeNetwork && route.generation == routeGeneration
+
+    private suspend fun requireScanNetwork(): Network {
+        currentCoroutineContext().ensureActive()
+        val route = currentCoroutineContext()[ScanRoute]
+            ?: throw CancellationException("Missing scan route")
+        return synchronized(networkStateLock) {
+            if (!routeMatchesLocked(route)) throw CancellationException("Active network changed during scan")
+            route.network ?: throw CancellationException("No active network")
+        }
+    }
+
+    private suspend fun createBoundScanSocket(): Socket {
+        val network = requireScanNetwork()
+        val socket = Socket()
+        try {
+            network.bindSocket(socket)
+            return socket
+        } catch (error: Exception) {
+            runCatching { socket.close() }
+            // Binding failure must not silently fall back to the default route.
+            throw CancellationException("Cannot bind scan socket").apply { initCause(error) }
+        }
+    }
+
     /**
      * Refreshes the active Android network before each bounded scan batch.
      * A network switch cancels the operation instead of probing the old subnet
@@ -140,6 +186,8 @@ class NetworkRepository(context: Context) {
     private suspend fun ensureCurrentNetworkScope(expectedScope: String) {
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         refreshNetworkInfo()
+        val route = currentCoroutineContext()[ScanRoute]
+        if (route != null) requireScanNetwork()
         if (currentNetworkScope() != expectedScope) {
             throw CancellationException("Active network changed during scan")
         }
@@ -152,11 +200,12 @@ class NetworkRepository(context: Context) {
             if (connectivityManager.activeNetwork != activeNetwork) return
             val previousScope = networkScope(_networkInfo.value)
             val nextScope = networkScope(next)
-            if (previousScope != nextScope) {
+            if (previousScope != nextScope || publishedActiveNetwork != activeNetwork) {
+                routeGeneration++
                 // Do not carry device, port, or nearby-AP evidence across logical networks.
                 // Device customizations live in DataStore; the in-memory cache is scoped and bounded
                 // to the active network so moving between many networks cannot grow it indefinitely.
-                devicesCache.entries.removeAll { it.value.networkScope != nextScope }
+                devicesCache.clear()
                 _devices.value = emptyList()
                 _lastDiff.value = null
                 _lastScanTime.value = 0L
@@ -177,16 +226,20 @@ class NetworkRepository(context: Context) {
      * current default Network as well as the logical scope. This closes the window
      * where a callback is queued but an old scan publishes against the old snapshot.
      */
-    private inline fun commitIfCurrentNetwork(expectedScope: String, action: () -> Unit): Boolean =
-        synchronized(networkStateLock) {
+    private suspend inline fun commitIfCurrentNetwork(expectedScope: String, action: () -> Unit): Boolean {
+        val route = currentCoroutineContext()[ScanRoute]
+        return synchronized(networkStateLock) {
             val activeNetwork = connectivityManager.activeNetwork
-            if (activeNetwork != publishedActiveNetwork || currentNetworkScope() != expectedScope) {
+            if (activeNetwork != publishedActiveNetwork || currentNetworkScope() != expectedScope ||
+                (route != null && !routeMatchesLocked(route))) {
                 false
             } else {
                 action()
                 true
             }
         }
+
+    }
 
     suspend fun scanNearbyNetworks(): List<WifiNetwork> = withContext(Dispatchers.IO) {
         refreshNetworkInfo()
@@ -208,7 +261,7 @@ class NetworkRepository(context: Context) {
         if (committed) batch.results else emptyList()
     }
 
-    suspend fun scanDevices() = withContext(Dispatchers.IO) {
+    suspend fun scanDevices() = withContext(Dispatchers.IO + captureScanRoute()) {
         if (!scanMutex.tryLock()) return@withContext
         _isScanning.value = true
         _scanCoverage.value = ScanCoverage()
@@ -226,7 +279,7 @@ class NetworkRepository(context: Context) {
             val localIp = networkInfo.ipAddress
             val gateway = networkInfo.gateway
             val bssid = networkInfo.bssid
-            val activeNetwork = publishedActiveNetwork
+            val activeNetwork = requireScanNetwork()
             val networkScope = NetworkIdentity.scopeId(
                 ssid = networkInfo.ssid,
                 gateway = gateway,
@@ -378,7 +431,7 @@ class NetworkRepository(context: Context) {
      * Checks the small set of security-relevant TCP services on every currently discovered
      * non-local host. Both host fan-out and per-host port fan-out are bounded.
      */
-    suspend fun scanSecurityPorts(): Int = withContext(Dispatchers.IO) {
+    suspend fun scanSecurityPorts(): Int = withContext(Dispatchers.IO + captureScanRoute()) {
         // Serialize subnet discovery and the dedicated service audit, while the semaphore
         // below also caps sockets shared with manual device-detail scans.
         if (!scanMutex.tryLock()) return@withContext 0
@@ -392,6 +445,7 @@ class NetworkRepository(context: Context) {
         try {
             refreshNetworkInfo()
             val scanScope = currentNetworkScope() ?: return@withContext 0
+            requireScanNetwork()
             val coverage = _scanCoverage.value
             val now = System.currentTimeMillis()
             val coverageFresh = coverage.scannedAt > 0L && now >= coverage.scannedAt &&
@@ -456,14 +510,15 @@ class NetworkRepository(context: Context) {
      * Scans only a device snapshot that still belongs to the active logical network.
      * Returns null when the device became stale or the network changed during the scan.
      */
-    suspend fun scanDevicePorts(device: Device): List<Int>? = withContext(Dispatchers.IO) {
+    suspend fun scanDevicePorts(device: Device): List<Int>? = withContext(Dispatchers.IO + captureScanRoute()) {
         refreshNetworkInfo()
         val expectedScope = currentNetworkScope() ?: return@withContext null
         if (device.networkScope != expectedScope) return@withContext null
         val currentDevice = _devices.value.firstOrNull {
-            it.stableId == device.stableId && it.networkScope == expectedScope
+            it.hasSameEndpointAs(device)
         } ?: return@withContext null
 
+        requireScanNetwork()
         val ports = probeEngine.scanPorts(currentDevice.ip, COMMON_PORTS, expectedScope)
         ensureCurrentNetworkScope(expectedScope)
         val updated = updateDevicePorts(currentDevice.stableId, expectedScope, currentDevice.ip, ports)
@@ -497,7 +552,7 @@ class NetworkRepository(context: Context) {
     /** Enrichment results are committed only if the originating network/device is still current. */
     private suspend fun enrichDevice(device: Device) {
         ensureCurrentNetworkScope(device.networkScope)
-        val (nb, http) = DeviceProbe.enrichHostnamesAndFingerprint(device.ip, device.openPorts)
+        val (nb, http) = DeviceProbe.enrichHostnamesAndFingerprint(device.ip, device.openPorts, requireScanNetwork())
         ensureCurrentNetworkScope(device.networkScope)
         commitIfCurrentNetwork(device.networkScope) {
             val current = _devices.value.firstOrNull { device.hasSameEndpointAs(it) } ?: return@commitIfCurrentNetwork

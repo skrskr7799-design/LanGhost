@@ -394,14 +394,14 @@ fun SecurityScreen(onBack: () -> Unit) {
                         item { SectionHeading(title = "Изменения с прошлого сканирования") }
                         items(result.appeared) { device ->
                             ChangeRow(
-                                title = device.displayName,
+                                title = PrivacyFormatter.deviceName(device, appSettings.maskNetworkIdentifiers),
                                 detail = PrivacyFormatter.ip(device.ip, appSettings.maskNetworkIdentifiers),
                                 appeared = true
                             )
                         }
                         items(result.disappeared) { device ->
                             ChangeRow(
-                                title = device.displayName,
+                                title = PrivacyFormatter.deviceName(device, appSettings.maskNetworkIdentifiers),
                                 detail = PrivacyFormatter.ip(device.ip, appSettings.maskNetworkIdentifiers),
                                 appeared = false
                             )

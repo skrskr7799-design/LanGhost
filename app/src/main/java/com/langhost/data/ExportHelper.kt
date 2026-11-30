@@ -24,17 +24,17 @@ object ExportHelper {
                 appendLine()
 
                 devices.forEachIndexed { index, device ->
-                    appendLine("${index + 1}. ${device.displayName}")
+                    appendLine("${index + 1}. ${PrivacyFormatter.deviceName(device, maskIdentifiers)}")
                     appendLine("   IP:      ${PrivacyFormatter.ip(device.ip, maskIdentifiers)}")
                     appendLine("   MAC:     ${PrivacyFormatter.mac(device.mac.ifBlank { "—" }, maskIdentifiers)}")
                     appendLine("   Vendor:  ${device.vendor.ifBlank { "—" }}")
-                    appendLine("   Host:    ${device.hostname.ifBlank { "—" }}")
+                    appendLine("   Host:    ${PrivacyFormatter.deviceText(device.hostname.ifBlank { "—" }, device, maskIdentifiers)}")
                     appendLine("   OS:      ${device.osGuess.ifBlank { "—" }}")
                     if (device.openPorts.isNotEmpty()) {
                         appendLine("   Ports:   ${device.openPorts.joinToString(", ")}")
                     }
                     if (device.notes.isNotBlank()) {
-                        appendLine("   Notes:   ${device.notes}")
+                        appendLine("   Notes:   ${PrivacyFormatter.deviceText(device.notes, device, maskIdentifiers)}")
                     }
                     appendLine()
                 }
@@ -85,11 +85,11 @@ object ExportHelper {
                         listOf(
                             PrivacyFormatter.ip(d.ip, maskIdentifiers),
                             PrivacyFormatter.mac(d.mac, maskIdentifiers),
-                            d.hostname,
-                            d.vendor,
-                            d.osGuess,
-                            d.nickname,
-                            d.notes,
+                            PrivacyFormatter.deviceText(d.hostname, d, maskIdentifiers),
+                            PrivacyFormatter.deviceText(d.vendor, d, maskIdentifiers),
+                            PrivacyFormatter.deviceText(d.osGuess, d, maskIdentifiers),
+                            PrivacyFormatter.deviceText(d.nickname, d, maskIdentifiers),
+                            PrivacyFormatter.deviceText(d.notes, d, maskIdentifiers),
                             d.openPorts.joinToString(";"),
                             d.isGateway.toString(),
                             d.isLocalDevice.toString()

@@ -294,6 +294,7 @@ fun TopologyScreen(
                         TopologyGraph(
                             gateway = gateway,
                             devices = discoveredDevices.take(24),
+                            maskIdentifiers = appSettings.maskNetworkIdentifiers,
                             onDeviceClick = onDeviceClick,
                             modifier = Modifier.weight(1.15f)
                         )
@@ -340,6 +341,7 @@ fun TopologyScreen(
                     TopologyGraph(
                         gateway = gateway,
                         devices = discoveredDevices.take(24),
+                            maskIdentifiers = appSettings.maskNetworkIdentifiers,
                         onDeviceClick = onDeviceClick
                     )
                 }
@@ -392,6 +394,7 @@ private fun TopologyMetric(
 private fun TopologyGraph(
     gateway: Device?,
     devices: List<Device>,
+    maskIdentifiers: Boolean,
     onDeviceClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -463,7 +466,7 @@ private fun TopologyGraph(
                         textAlign = AndroidPaint.Align.CENTER
                         typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
                     }
-                    val label = if (isGateway) "Шлюз" else device.displayName.take(15)
+                    val label = if (isGateway) "Шлюз" else PrivacyFormatter.deviceName(device, maskIdentifiers).take(15)
                     drawContext.canvas.nativeCanvas.drawText(
                         label,
                         position.x,
@@ -536,7 +539,7 @@ private fun TopologyDeviceRow(device: Device, isGateway: Boolean, maskIdentifier
                 )
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(device.displayName, style = MaterialTheme.typography.titleSmall, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(PrivacyFormatter.deviceName(device, maskIdentifiers), style = MaterialTheme.typography.titleSmall, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     "${PrivacyFormatter.ip(device.ip, maskIdentifiers)} · ${typeLabel(device.deviceType)}",
                     style = MaterialTheme.typography.bodySmall,

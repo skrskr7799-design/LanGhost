@@ -26,7 +26,8 @@ import java.util.concurrent.TimeUnit
  */
 internal class NetworkProbeEngine(
     private val scanTimeoutMs: suspend () -> Int,
-    private val ensureCurrentNetworkScope: suspend (String) -> Unit
+    private val ensureCurrentNetworkScope: suspend (String) -> Unit,
+    private val createSocket: suspend () -> Socket = { Socket() }
 ) {
     private val portProbeSemaphore = Semaphore(PORT_SCAN_CONCURRENCY)
     private val discoveryProbeSemaphore = Semaphore(DISCOVERY_PORT_CONCURRENCY)
@@ -53,7 +54,7 @@ internal class NetworkProbeEngine(
                         if (remainingNanos <= 0L) return@withPermit false
                         val remainingMs = TimeUnit.NANOSECONDS.toMillis(remainingNanos).coerceAtLeast(1L)
                         val connectTimeout = remainingMs.coerceAtMost(MAX_DISCOVERY_CONNECT_TIMEOUT_MS).toInt()
-                        val socket = Socket()
+                        val socket = createSocket()
                         activeSockets.add(socket)
                         var responded = false
                         try {
@@ -103,7 +104,7 @@ internal class NetworkProbeEngine(
                 currentCoroutineContext().ensureActive()
                 ensureCurrentNetworkScope(expectedNetworkScope)
                 try {
-                    Socket().use { socket ->
+                    createSocket().use { socket ->
                         socket.connect(InetSocketAddress(ip, port), timeoutMs)
                         port
                     }
@@ -137,7 +138,7 @@ internal class NetworkProbeEngine(
                 ensureCurrentNetworkScope(expectedNetworkScope)
                 val startedAt = System.nanoTime()
                 try {
-                    Socket().use { socket ->
+                    createSocket().use { socket ->
                         socket.connect(InetSocketAddress(ip, port), timeoutMs)
                     }
                     PortAuditResult(

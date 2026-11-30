@@ -1,5 +1,6 @@
 package com.langhost.data
 
+import android.net.Network
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,13 +22,15 @@ import java.util.concurrent.TimeUnit
 object DeviceProbe {
 
     /** NetBIOS Name Service query (UDP 137) */
-    suspend fun netBiosName(ip: String): String = withContext(Dispatchers.IO) {
+    suspend fun netBiosName(ip: String, network: Network? = null): String = withContext(Dispatchers.IO) {
         withTimeoutOrNull(800L) {
             try {
                 DatagramSocket().use { socket ->
+                    network?.bindSocket(socket)
                     socket.soTimeout = 700
                     val query = buildNetBiosQuery()
                     val addr = InetAddress.getByName(ip)
+                    socket.connect(addr, 137)
                     socket.send(DatagramPacket(query, query.size, addr, 137))
                     val buf = ByteArray(512)
                     val resp = DatagramPacket(buf, buf.size)
@@ -139,15 +142,15 @@ object DeviceProbe {
         return candidates.minByOrNull { it.first }?.second.orEmpty()
     }
     /** Plain HTTP fingerprints are limited to private IPv4 targets; HTTPS retains platform TLS validation. */
-    suspend fun httpFingerprint(ip: String, port: Int = 80, https: Boolean = false): String =
+    suspend fun httpFingerprint(ip: String, port: Int = 80, https: Boolean = false, network: Network? = null): String =
         withContext(Dispatchers.IO) {
             withTimeoutOrNull(1500L) {
                 try {
                     if (!https) {
                         require(isPrivateIpv4(ip)) { "Plain HTTP is allowed only for private IPv4 targets" }
-                        fingerprintPlainHttp(ip, port)
+                        fingerprintPlainHttp(ip, port, network)
                     } else {
-                        fingerprintHttps(ip, port)
+                        fingerprintHttps(ip, port, network)
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -169,9 +172,10 @@ object DeviceProbe {
             (first == 169 && second == 254)
     }
 
-    private fun fingerprintPlainHttp(ip: String, port: Int): String {
+    private fun fingerprintPlainHttp(ip: String, port: Int, network: Network?): String {
         require(port in 1..65535)
         Socket().use { socket ->
+            network?.bindSocket(socket)
             socket.connect(InetSocketAddress(InetAddress.getByAddress(ip.split('.').map { it.toInt().toByte() }.toByteArray()), port), 800)
             socket.soTimeout = 800
             socket.getOutputStream().write(
@@ -185,9 +189,10 @@ object DeviceProbe {
         }
     }
 
-    private fun fingerprintHttps(ip: String, port: Int): String {
+    private fun fingerprintHttps(ip: String, port: Int, network: Network?): String {
         require(port in 1..65535)
-        val connection = (URL("https://$ip:$port/").openConnection() as HttpURLConnection).apply {
+        val url = URL("https://$ip:$port/")
+        val connection = ((if (network != null) network.openConnection(url) else url.openConnection()) as HttpURLConnection).apply {
             connectTimeout = 800
             readTimeout = 800
             instanceFollowRedirects = false
@@ -254,14 +259,14 @@ object DeviceProbe {
         ).joinToString(" · ")
     }
 
-    suspend fun enrichHostnamesAndFingerprint(ip: String, openPorts: List<Int>): Pair<String, String> {
-        val netbios = netBiosName(ip)
+    suspend fun enrichHostnamesAndFingerprint(ip: String, openPorts: List<Int>, network: Network? = null): Pair<String, String> {
+        val netbios = netBiosName(ip, network)
         var http = ""
         when {
-            80 in openPorts -> http = httpFingerprint(ip, 80, false)
-            8080 in openPorts -> http = httpFingerprint(ip, 8080, false)
-            443 in openPorts -> http = httpFingerprint(ip, 443, true)
-            8443 in openPorts -> http = httpFingerprint(ip, 8443, true)
+            80 in openPorts -> http = httpFingerprint(ip, 80, false, network)
+            8080 in openPorts -> http = httpFingerprint(ip, 8080, false, network)
+            443 in openPorts -> http = httpFingerprint(ip, 443, true, network)
+            8443 in openPorts -> http = httpFingerprint(ip, 8443, true, network)
         }
         return netbios to http
     }

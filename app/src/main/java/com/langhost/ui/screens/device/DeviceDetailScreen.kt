@@ -89,7 +89,7 @@ fun DeviceDetailScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(device?.displayName ?: deviceIp, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(device?.let { PrivacyFormatter.deviceName(it, appSettings.maskNetworkIdentifiers) } ?: PrivacyFormatter.ip(deviceIp, appSettings.maskNetworkIdentifiers), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -139,7 +139,7 @@ fun DeviceDetailScreen(
                             }
                         }
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(device.displayName, style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                            Text(PrivacyFormatter.deviceName(device, appSettings.maskNetworkIdentifiers), style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
                             Text(device.vendor.ifBlank { typeLabel(device.deviceType) }, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
                         IconButton(onClick = { viewModel.toggleFavorite() }) {

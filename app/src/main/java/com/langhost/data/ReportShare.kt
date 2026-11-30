@@ -31,7 +31,7 @@ object ReportShare {
             appendLine("Устройств: ${devices.size} (онлайн ${devices.count { it.isOnline }})")
             appendLine()
             devices.take(30).forEach { d ->
-                appendLine("• ${d.displayName} — ${PrivacyFormatter.ip(d.ip, maskIdentifiers)}${if (d.mac.isNotBlank()) " (${PrivacyFormatter.mac(d.mac, maskIdentifiers)})" else ""}")
+                appendLine("• ${PrivacyFormatter.deviceName(d, maskIdentifiers)} — ${PrivacyFormatter.ip(d.ip, maskIdentifiers)}${if (d.mac.isNotBlank()) " (${PrivacyFormatter.mac(d.mac, maskIdentifiers)})" else ""}")
             }
         }
     }
@@ -106,7 +106,7 @@ object ReportShare {
         y += 60f
 
         devices.take(12).forEach { d ->
-            c.drawText("${d.displayName.take(22)}  ${PrivacyFormatter.ip(d.ip, maskIdentifiers)}", 80f, y, body)
+            c.drawText("${PrivacyFormatter.deviceName(d, maskIdentifiers).take(22)}  ${PrivacyFormatter.ip(d.ip, maskIdentifiers)}", 80f, y, body)
             y += 50f
         }
 

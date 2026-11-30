@@ -353,7 +353,7 @@ private fun DevicePreviewPanel(
                         if (device.isOnline) StatusTone.Success else StatusTone.Neutral
                     )
                 }
-                Text(device.displayName, style = MaterialTheme.typography.headlineSmall, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                Text(PrivacyFormatter.deviceName(device, maskIdentifiers), style = MaterialTheme.typography.headlineSmall, color = TextPrimary, fontWeight = FontWeight.SemiBold)
                 Text(
                     PrivacyFormatter.ip(device.ip, maskIdentifiers),
                     style = TechnicalTypography,
@@ -430,7 +430,7 @@ private fun DeviceInventoryRow(device: Device, maskIdentifiers: Boolean, onClick
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(device.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Text(PrivacyFormatter.deviceName(device, maskIdentifiers), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     if (device.isFavorite) Icon(Icons.Default.Star, contentDescription = "В избранном", tint = Warning, modifier = Modifier.size(14.dp))
                     if (device.isWatched) Icon(Icons.Default.Visibility, contentDescription = "Под наблюдением", tint = Primary, modifier = Modifier.size(14.dp))
                 }

@@ -3,7 +3,7 @@
 Baseline: Phase 7 commit 9059be1429392f2d38ea420f6add1b56b7d4e156. Work on work/lg-next-generation; main unchanged. Retain historical audit and redesign plans. Each increment requires exact-head CI (lint, unit tests, debug/release APK); no merge without explicit approval. Physical Android 8–16, VPN, router, mesh, tablet and accessibility validation separate from CI.
 
 ## LG-01 — Critical fixes (in progress)
-- [x] Source changes: never reuse cached MAC by IP; restrict inheritance to matching scoped identity; clear endpoint evidence on IP change; suppress cached conflicting IP owner in current inventory; update type/confidence/signals together. Three regression tests added; CI pending.
+- [x] Source changes: never reuse cached MAC by IP; restrict inheritance to matching scoped identity; clear endpoint evidence on IP change; suppress cached conflicting IP owner in current inventory; update type/confidence/signals together. Three regression tests added; exact-head CI 46290365208 passed.
 - [ ] Separate provisional IP observations from durable identity, explicit confirmation of ambiguous merges, safe legacy migration, stale ARP and rotating MAC.
 - [ ] Bind local discovery/diagnostic sockets and DNS to selected Android Network; fail closed on route changes; distinguish logical network and interface.
 - [ ] Resolve same SSID/gateway/subnet collisions without breaking roaming; privacy-safe display names, topology/export/report/clipboard; app-lock and recent-task lifecycle.
@@ -41,4 +41,4 @@ Standalone Android remains functional. Proposed Go service, explicit authorized 
 Dependency/license audit, reproducible CI, signing, Android compatibility, accessibility, privacy policy, release notes, physical-network tests, performance/battery budgets. Publish only after approval.
 
 ## Current checkpoint
-LG-01 first patch only. IP-only identity remains provisional; no on-device validation. Agent implementation not started. CI must validate this commit before advancing.
+LG-01.2: capture route generation for inventory, manual ports and security TCP scans; bind TCP sockets and NetBIOS/HTTP enrichment to captured Android Network; reject old-route publication and clear transient state on route change. Mask known endpoint identifiers in device labels, topology, TXT/CSV and shared reports. Two additional regression tests. CI pending. Still open: general tools, TCP history, WOL and explicit physical interface selection under VPN, nearby Wi-Fi scope, full privacy/free-text audit, persistent logical scope collisions, IP-only identity and real-device validation. Agent implementation not started.

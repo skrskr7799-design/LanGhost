@@ -28,4 +28,13 @@ class PrivacyFormatterTest {
         assertEquals("", PrivacyFormatter.mac("", true))
         assertEquals("10.0.0.8", PrivacyFormatter.ip("10.0.0.8", false))
     }
+
+    @Test
+    fun masksFallbackDeviceNameAndKnownIdentifiersInLabels() {
+        val device = com.langhost.data.model.Device(ip = "192.168.1.42", mac = "AA:BB:CC:DD:EE:FF")
+        assertEquals("192.168.••.••", PrivacyFormatter.deviceName(device, true))
+        assertEquals(device.ip, PrivacyFormatter.deviceName(device, false))
+        val named = device.copy(nickname = "NAS 192.168.1.42 aa-bb-cc-dd-ee-ff")
+        assertEquals("NAS 192.168.••.•• ••-••-••-••-••-FF", PrivacyFormatter.deviceName(named, true))
+    }
 }
