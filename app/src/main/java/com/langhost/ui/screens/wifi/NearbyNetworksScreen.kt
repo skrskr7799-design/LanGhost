@@ -3,6 +3,11 @@ package com.langhost.ui.screens.wifi
 import android.Manifest
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -59,9 +64,9 @@ fun NearbyNetworksScreen(onBack: () -> Unit) {
     val scanTime by repo.nearbyScanTime.collectAsState()
     var scanning by remember { mutableStateOf(false) }
     var scanError by remember { mutableStateOf<String?>(null) }
-    var query by remember { mutableStateOf("") }
-    var band by remember { mutableStateOf(WifiBandFilter.ALL) }
-    var sort by remember { mutableStateOf(WifiSort.SIGNAL) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var band by rememberSaveable { mutableStateOf(WifiBandFilter.ALL) }
+    var sort by rememberSaveable { mutableStateOf(WifiSort.SIGNAL) }
     var sortExpanded by remember { mutableStateOf(false) }
 
     val permissions = buildList {
@@ -94,7 +99,7 @@ fun NearbyNetworksScreen(onBack: () -> Unit) {
         }
     }
 
-    val filtered = remember(networks, query, band, sort) {
+    val filtered = remember(networks, query, band, sort, appSettings.maskNetworkIdentifiers) {
         val subset = networks.filter { n ->
             val bandMatch = when (band) {
                 WifiBandFilter.ALL -> true
@@ -103,11 +108,11 @@ fun NearbyNetworksScreen(onBack: () -> Unit) {
                 WifiBandFilter.GHZ_6 -> n.frequencyBand == "6 GHz"
             }
             val q = query.trim()
-            bandMatch && (q.isBlank() || n.ssid.contains(q, true) || n.bssid.contains(q, true) || n.channel.toString().contains(q))
+            bandMatch && (q.isBlank() || wifiDisplayName(n,appSettings.maskNetworkIdentifiers).contains(q,true) || PrivacyFormatter.bssid(n.bssid,appSettings.maskNetworkIdentifiers).contains(q,true) || n.channel.toString().contains(q))
         }
         when (sort) {
             WifiSort.SIGNAL -> subset.sortedByDescending { it.signalDbm }
-            WifiSort.NAME -> subset.sortedBy { it.ssid.ifBlank { "~~~~" }.lowercase(Locale.getDefault()) }
+            WifiSort.NAME -> subset.sortedBy { wifiDisplayName(it,appSettings.maskNetworkIdentifiers).lowercase(Locale.getDefault()) }
         }
     }
     val count24 = networks.count { it.frequencyBand == "2.4 GHz" }
@@ -115,7 +120,9 @@ fun NearbyNetworksScreen(onBack: () -> Unit) {
     val count6 = networks.count { it.frequencyBand == "6 GHz" }
     val strongest = networks.maxByOrNull { it.signalDbm }
     val lastScan = if (scanTime > 0L) SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(scanTime)) else "Нет данных"
-    val fresh = scanTime > 0L && System.currentTimeMillis() >= scanTime && System.currentTimeMillis() - scanTime <= 5 * 60 * 1000L
+    var wallNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while(true) { wallNow=System.currentTimeMillis(); kotlinx.coroutines.delay(15000) } }
+    val fresh = scanCompleted && scanTime > 0L && wallNow - scanTime in 0L..300000L
 
     Scaffold(
         topBar = {
@@ -139,7 +146,7 @@ fun NearbyNetworksScreen(onBack: () -> Unit) {
         containerColor = Background
     ) { padding ->
         BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
-            val wide = maxWidth >= 840.dp
+            val wide = maxWidth >= 680.dp
             if (wide) {
                 Row(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 14.dp),
@@ -160,9 +167,9 @@ fun NearbyNetworksScreen(onBack: () -> Unit) {
                     ) {
                         WifiEnvironmentPanel(networks.size, count24, count5, count6, fresh, scanCompleted, scanning, lastScan, scanError, ::scan)
                         WifiSignalPanel(visibleSamples)
-                        WifiBandPanel("2.4 ГГц", networks.filter { it.frequencyBand == "2.4 GHz" })
-                        WifiBandPanel("5 ГГц", networks.filter { it.frequencyBand == "5 GHz" })
-                        WifiBandPanel("6 ГГц", networks.filter { it.frequencyBand == "6 GHz" })
+                        WifiBandPanel("2.4 ГГц", networks.filter { it.frequencyBand == "2.4 GHz" },appSettings.maskNetworkIdentifiers)
+                        WifiBandPanel("5 ГГц", networks.filter { it.frequencyBand == "5 GHz" },appSettings.maskNetworkIdentifiers)
+                        WifiBandPanel("6 ГГц", networks.filter { it.frequencyBand == "6 GHz" },appSettings.maskNetworkIdentifiers)
                         if (strongest != null) StrongestNetworkPanel(strongest, appSettings.maskNetworkIdentifiers)
                     }
                 }
@@ -188,7 +195,7 @@ fun NearbyNetworksScreen(onBack: () -> Unit) {
                                 singleLine = true, placeholder = { Text("Имя сети, BSSID или канал") },
                                 leadingIcon = { Icon(Icons.Default.Search, null) },
                                 trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "Очистить") } },
-                                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = TextPrimary, unfocusedTextColor = TextPrimary, focusedBorderColor = Primary, unfocusedBorderColor = Border)
+                                shape = CutCornerShape(10.dp), colors = OutlinedTextFieldDefaults.colors(focusedTextColor = TextPrimary, unfocusedTextColor = TextPrimary, focusedBorderColor = Primary, unfocusedBorderColor = Border)
                             )
                         }
                     }
@@ -219,7 +226,7 @@ private fun NetworkInventory(
                 Text("Обнаруженные точки", style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
                 Text("${filtered.size} из ${networks.size} · сортировка: ${sort.label.lowercase()}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             }
-            Button(onClick = onScan, enabled = !scanning && hasPermission, shape = RoundedCornerShape(12.dp)) {
+            Button(onClick = onScan, enabled = !scanning && hasPermission, shape = CutCornerShape(10.dp)) {
                 if (scanning) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp)
                 else Icon(Icons.Default.Radar, null)
                 Spacer(Modifier.width(7.dp)); Text("Сканировать")
@@ -229,7 +236,7 @@ private fun NetworkInventory(
         OutlinedTextField(
             value = query, onValueChange = onQuery, modifier = Modifier.fillMaxWidth(), singleLine = true,
             placeholder = { Text("Имя сети, BSSID или канал") }, leadingIcon = { Icon(Icons.Default.Search, null) },
-            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = TextPrimary, unfocusedTextColor = TextPrimary, focusedBorderColor = Primary, unfocusedBorderColor = Border)
+            shape = CutCornerShape(10.dp), colors = OutlinedTextFieldDefaults.colors(focusedTextColor = TextPrimary, unfocusedTextColor = TextPrimary, focusedBorderColor = Primary, unfocusedBorderColor = Border)
         )
         Spacer(Modifier.height(8.dp))
         BandFilters(band, onBand)
@@ -265,18 +272,18 @@ private fun WifiEnvironmentPanel(
     total: Int, count24: Int, count5: Int, count6: Int, fresh: Boolean, completed: Boolean,
     scanning: Boolean, lastScan: String, error: String?, onScan: () -> Unit
 ) {
-    Surface(color = Surface, shape = RoundedCornerShape(22.dp), border = BorderStroke(1.dp, Border.copy(alpha = 0.8f))) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Surface(color = Surface, shape = CutCornerShape(16.dp), border = BorderStroke(1.dp, Border.copy(alpha = 0.8f))) {
+        Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(SurfaceElevated,Surface,Background))).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("РАДИОЭФИР / LIVE SNAPSHOT", style = MaterialTheme.typography.labelSmall, color = AccentCyan, fontWeight = FontWeight.SemiBold)
+                    Text("РАДИОЭФИР / LIVE SNAPSHOT", style = MaterialTheme.typography.labelSmall, color = Primary, fontWeight = FontWeight.SemiBold)
                     Text("Окружение сети", style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
                     Text(
                         when { scanning -> "Выполняется сканирование"; fresh -> "Свежие данные · до 5 минут"; completed -> "Последнее обновление: $lastScan"; else -> "Нет подтверждённого сканирования" },
                         style = MaterialTheme.typography.bodySmall, color = if (fresh) Success else TextSecondary
                     )
                 }
-                Icon(Icons.Default.Wifi, null, tint = AccentCyan, modifier = Modifier.size(30.dp))
+                Icon(Icons.Default.Wifi, null, tint = Primary, modifier = Modifier.size(30.dp))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 WifiMetric("Всего", total.toString(), Modifier.weight(1f))
@@ -285,10 +292,10 @@ private fun WifiEnvironmentPanel(
                 WifiMetric("6 ГГц", count6.toString(), Modifier.weight(1f))
             }
             if (scanning) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Primary)
-            if (completed && !fresh && total > 0 && !scanning) {
+            if (!fresh && total > 0 && !scanning) {
                 DataQualityNotice(
                     title = "Данные могут быть устаревшими",
-                    description = "Последний снимок радиоэфира не обновлялся более пяти минут.",
+                    description = "Актуальность снимка не подтверждена. Обновите сканирование.",
                     tone = DataNoticeTone.Warning
                 )
             }
@@ -312,9 +319,9 @@ private fun WifiEnvironmentPanel(
 }
 
 @Composable
-private fun WifiBandPanel(title: String, networks: List<WifiNetwork>) {
+private fun WifiBandPanel(title: String, networks: List<WifiNetwork>, maskIdentifiers:Boolean) {
     val sorted = networks.sortedByDescending { it.signalDbm }
-    Surface(color = Surface, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, Border.copy(alpha = 0.65f))) {
+    Surface(color = Surface, shape = LanGhostShapes.card, border = BorderStroke(1.dp, Border.copy(alpha = 0.65f))) {
         Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(title, style = MaterialTheme.typography.titleMedium, color = TextPrimary, fontWeight = FontWeight.SemiBold)
@@ -324,7 +331,7 @@ private fun WifiBandPanel(title: String, networks: List<WifiNetwork>) {
             else {
                 sorted.take(3).forEach { network ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(network.ssid.ifBlank { "Скрытая сеть" }, modifier = Modifier.weight(1f), maxLines = 1, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        Text(wifiDisplayName(network,maskIdentifiers), modifier = Modifier.weight(1f), maxLines = 1, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         Text("CH ${network.channel}", style = TechnicalTypography, color = TextTertiary)
                         Text("${network.signalDbm} dBm", modifier = Modifier.padding(start = 10.dp), style = TechnicalTypography, color = signalColor(network.signalDbm))
                     }
@@ -335,23 +342,23 @@ private fun WifiBandPanel(title: String, networks: List<WifiNetwork>) {
 }
 
 @Composable
-private fun StrongestNetworkPanel(network: WifiNetwork, mask: Boolean) {
-    Surface(color = SurfaceHighlight.copy(alpha = 0.42f), shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, Border.copy(alpha = 0.7f))) {
+private fun StrongestNetworkPanel(network: WifiNetwork, maskIdentifiers: Boolean) {
+    Surface(color = SurfaceHighlight.copy(alpha = 0.42f), shape = LanGhostShapes.card, border = BorderStroke(1.dp, Border.copy(alpha = 0.7f))) {
         Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text("СИЛЬНЕЙШИЙ СИГНАЛ", style = MaterialTheme.typography.labelSmall, color = AccentCyan, fontWeight = FontWeight.SemiBold)
-            Text(network.ssid.ifBlank { "Скрытая сеть" }, style = MaterialTheme.typography.titleMedium, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+            Text(wifiDisplayName(network,maskIdentifiers), style = MaterialTheme.typography.titleMedium, color = TextPrimary, fontWeight = FontWeight.SemiBold)
             Text("${network.signalDbm} dBm · ${network.frequencyBand} · канал ${network.channel}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-            Text("BSSID · ${PrivacyFormatter.bssid(network.bssid, mask)}", style = TechnicalTypography, color = TextTertiary)
+            Text("BSSID · ${PrivacyFormatter.bssid(network.bssid, maskIdentifiers)}", style = TechnicalTypography, color = TextTertiary)
         }
     }
 }
 
 @Composable
 private fun BandFilters(selected: WifiBandFilter, onSelect: (WifiBandFilter) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         WifiBandFilter.entries.forEach { filter ->
             FilterChip(
-                selected = selected == filter, onClick = { onSelect(filter) }, label = { Text(filter.label) },
+                shape = CutCornerShape(8.dp), selected = selected == filter, onClick = { onSelect(filter) }, label = { Text(filter.label) },
                 colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Primary.copy(alpha = 0.18f), selectedLabelColor = Primary, labelColor = TextSecondary)
             )
         }
@@ -386,7 +393,7 @@ private fun WifiMetric(label: String, value: String, modifier: Modifier = Modifi
 
 @Composable
 private fun WifiEmptyState(title: String, message: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    Surface(modifier = Modifier.fillMaxWidth(), color = Surface, shape = RoundedCornerShape(18.dp)) {
+    Surface(modifier = Modifier.fillMaxWidth(), color = Surface, shape = LanGhostShapes.card) {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(icon, null, tint = TextTertiary, modifier = Modifier.size(36.dp))
             Text(title, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
@@ -406,21 +413,21 @@ private fun WifiNetworkCard(network: WifiNetwork, maskIdentifiers: Boolean) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = if (network.isCurrent) Primary.copy(alpha = 0.11f) else Surface,
-        shape = RoundedCornerShape(17.dp),
+        shape = LanGhostShapes.card,
         border = BorderStroke(1.dp, if (network.isCurrent) Primary.copy(alpha = 0.6f) else Border.copy(alpha = 0.7f))
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.background(Brush.horizontalGradient(listOf(if(network.isCurrent) SurfaceHighlight else SurfaceElevated,Surface))).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(network.ssid.ifBlank { "Скрытая сеть" }, style = MaterialTheme.typography.titleMedium, color = TextPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(wifiDisplayName(network,maskIdentifiers), style = MaterialTheme.typography.titleMedium, color = TextPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         if (network.isCurrent) WifiTag("Текущая", Primary)
                         WifiTag(network.frequencyBand, TextSecondary)
                         WifiTag(network.security, TextSecondary)
                     }
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("${network.signalDbm} dBm", style = MaterialTheme.typography.titleMedium, color = tone, fontWeight = FontWeight.SemiBold)
+                    Text("${network.signalDbm} dBm", style = TechnicalTypography, color = tone, fontWeight = FontWeight.SemiBold)
                     Text(signalDescription(network.signalDbm), style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                 }
             }
@@ -476,9 +483,9 @@ private fun WifiSignalPanel(samples: List<com.langhost.data.WifiSignalSample>) {
     LaunchedEffect(Unit) { while(true) { now = android.os.SystemClock.elapsedRealtime(); kotlinx.coroutines.delay(15000) } }
     val recent = samples.filter { now-it.elapsedMs in 0..1800000 }
     val stats = com.langhost.data.wifiSignalStats(recent)
-    Surface(color = Surface,shape = RoundedCornerShape(18.dp),border = BorderStroke(1.dp,Border)) {
+    Surface(color = Surface,shape = LanGhostShapes.card,border = BorderStroke(1.dp,Border)) {
         Column(Modifier.fillMaxWidth().padding(15.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Динамика сигнала",style = MaterialTheme.typography.titleMedium,color = TextPrimary)
+            Text("Динамика RSSI",style = MaterialTheme.typography.titleMedium,color = TextPrimary)
             Text("Текущая точка доступа · свежие ручные сканирования · до 30 минут",style = MaterialTheme.typography.bodySmall,color = TextSecondary)
             if(stats == null) Text("Нужно не менее трёх отдельных наблюдений.",color = TextSecondary)
             else {
@@ -487,12 +494,15 @@ private fun WifiSignalPanel(samples: List<com.langhost.data.WifiSignalSample>) {
                 androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(90.dp)) {
                     val first = recent.first().elapsedMs
                     val duration = (recent.last().elapsedMs-first).coerceAtLeast(1)
+                    for(i in 0..4) { val y=size.height*i/4; drawLine(Border,Offset(0f,y),Offset(size.width,y),strokeWidth=1.dp.toPx()) }
                     val points = recent.map { androidx.compose.ui.geometry.Offset(((it.elapsedMs-first).toFloat()/duration)*size.width,((-it.dbm-20).coerceIn(0,80)/80f)*size.height) }
-                    points.zipWithNext().forEach { (a,b) -> drawLine(AccentCyan,a,b,strokeWidth=2.dp.toPx()) }
-                    points.forEach { drawCircle(AccentCyan,3.dp.toPx(),it) }
+                    points.zipWithNext().forEach { (a,b) -> drawLine(Primary,a,b,strokeWidth=2.dp.toPx()) }
+                    points.forEach { drawCircle(Primary,3.dp.toPx(),it) }
                 }
                 Text("Разброс RSSI не измеряет потери пакетов или скорость.",style = MaterialTheme.typography.bodySmall,color = TextTertiary)
             }
         }
     }
 }
+
+private fun wifiDisplayName(network:WifiNetwork,mask:Boolean):String = if(mask) "Точка доступа" else network.ssid.ifBlank { "Скрытая сеть" }

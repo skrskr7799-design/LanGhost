@@ -10,3 +10,5 @@ LG-08.3B: restrained gradient surfaces, dotted radar field, animated sweep only 
 LG-08.4A: cut-corner inventory, selected tablet row, compact filters, privacy-aware search, periodic confirmation refresh, gateway/local/favorite ordering and scrollable preview. Unconfirmed endpoints no longer labeled offline. Full dossier follows.
 
 LG-08.4B: branded dossier header, gradient identity panel, confirmation timestamp, adaptive identity/actions columns, wrapped technical facts, masked hostname and protocol details, explicit TCP evidence limitations. Existing history and operations retained. Device rendering pending.
+
+LG-08.5A: Wi-Fi inventory Ghost Pink surfaces, adaptive split view, scrollable band filters, saved controls, periodic snapshot freshness, masked SSID across inventory and summaries, RSSI chart grid. Signal colors retain meaning; no new measurements. Physical validation pending.
