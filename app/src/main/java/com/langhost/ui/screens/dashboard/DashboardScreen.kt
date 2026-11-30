@@ -84,6 +84,8 @@ import com.langhost.ui.components.PageHeading
 import com.langhost.ui.components.SectionHeading
 import com.langhost.ui.components.StatusBadge
 import com.langhost.ui.components.StatusTone
+import com.langhost.ui.theme.SurfaceElevated
+import com.langhost.ui.theme.SurfaceHighlight
 import com.langhost.ui.theme.Background
 import com.langhost.ui.theme.Border
 import com.langhost.ui.theme.Divider
