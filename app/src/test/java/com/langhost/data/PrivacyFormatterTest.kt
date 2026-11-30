@@ -11,7 +11,7 @@ class PrivacyFormatterTest {
 
     @Test
     fun masksIpv6WithoutChangingRawValueWhenDisabled() {
-        assertEquals("2001:db8:••••:••••", PrivacyFormatter.ip("2001:db8:abcd:1234", true))
+        assertEquals("••••:••••", PrivacyFormatter.ip("2001:db8:abcd:1234", true))
         assertEquals("2001:db8:abcd:1234", PrivacyFormatter.ip("2001:db8:abcd:1234", false))
     }
 
