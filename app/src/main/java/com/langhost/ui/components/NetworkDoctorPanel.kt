@@ -101,6 +101,18 @@ private fun DoctorResults(report: DoctorReport) {
         Text("TLS example.com: ${sample(report.tls)}",color = TextSecondary,style = MaterialTheme.typography.bodySmall)
     } else Text("Внешние проверки не запускались.",color = TextSecondary,style = MaterialTheme.typography.bodySmall)
     HorizontalDivider()
+    val focus = com.langhost.data.doctorFocus(report)
+    Text(when(focus) {
+        DoctorFocus.PORTAL -> "Приоритет: авторизация сети"
+        DoctorFocus.DNS -> "Приоритет: проверить DNS"
+        DoctorFocus.TLS -> "Приоритет: проверить TLS"
+        DoctorFocus.LOCAL_LINK -> "Приоритет: локальное Wi-Fi соединение"
+        DoctorFocus.EXTERNAL_PATH -> "Приоритет: внешний маршрут или фильтрация"
+        DoctorFocus.TARGET_SPECIFIC -> "Различия между внешними целями; проверьте маршруты и фильтрацию"
+        DoctorFocus.TESTED_OK -> "Проверенные внешние участки доступны"
+        DoctorFocus.UNKNOWN -> "Причина пока не локализована"
+    },color = TextPrimary,style = MaterialTheme.typography.titleMedium)
+    Text("Приоритет проверки — гипотеза, а не доказанная причина.",color = TextTertiary,style = MaterialTheme.typography.bodySmall)
     Text("ВЫВОДЫ И РЕКОМЕНДАЦИИ",color = TextSecondary,style = MaterialTheme.typography.labelMedium)
     report.findings.forEach { finding ->
         val (title,body) = when(finding) {
@@ -141,6 +153,7 @@ private fun DoctorHistorySection(history: DoctorHistory) {
         val date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(java.util.Date(entry.checkedAt))
         Text("$date · ${if(entry.externalEnabled) "с интернетом" else "локально"}",color = TextPrimary,style = MaterialTheme.typography.titleSmall)
         Text("Шлюз: ${statsText(entry.gateway)} · RSSI: ${entry.signalDbm?.let { "$it dBm" } ?: "—"}",color = TextSecondary,style = MaterialTheme.typography.bodySmall)
+        entry.targets.forEach { target -> Text("${target.target}: ${target.opened} подключений · ${statsText(target.stats)}",color = TextSecondary,style = MaterialTheme.typography.bodySmall) }
         Text("Выводы: ${entry.findings.size}",color = TextTertiary,style = MaterialTheme.typography.bodySmall)
     }
     Text("Разброс — максимум минус минимум измеренных TCP-задержек, не ICMP jitter. История не доказывает непрерывную доступность.",color = TextTertiary,style = MaterialTheme.typography.bodySmall)

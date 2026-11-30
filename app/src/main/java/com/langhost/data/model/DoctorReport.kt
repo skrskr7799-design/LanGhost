@@ -26,5 +26,9 @@ data class DoctorSeries(val target: String, val samples: List<DoctorSample>)
 data class DoctorStats(val attempted: Int, val responses: Int, val timeouts: Int, val unavailable: Int,
                        val medianMs: Long?, val spreadMs: Long?)
 data class DoctorHistoryEntry(val checkedAt: Long, val externalEnabled: Boolean, val signalDbm: Int?,
-                              val gateway: DoctorStats, val findings: List<DoctorFinding>)
+                              val gateway: DoctorStats, val findings: List<DoctorFinding>,
+                              val targets: List<DoctorTargetHistory> = emptyList())
 data class DoctorHistory(val available: Boolean = false, val entries: List<DoctorHistoryEntry> = emptyList())
+
+enum class DoctorFocus { PORTAL, DNS, TLS, LOCAL_LINK, EXTERNAL_PATH, TARGET_SPECIFIC, TESTED_OK, UNKNOWN }
+data class DoctorTargetHistory(val target: String, val stats: DoctorStats, val opened: Int)

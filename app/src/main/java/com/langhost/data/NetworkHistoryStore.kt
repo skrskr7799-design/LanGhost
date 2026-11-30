@@ -17,7 +17,7 @@ import com.langhost.data.model.BaselineComparison
 
 /** Private app-local database; no exports or user notes are stored here. */
 internal class NetworkHistoryStore(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "network_history.db", null, 4) {
+    SQLiteOpenHelper(context.applicationContext, "network_history.db", null, 5) {
     private val appContext = context.applicationContext
 
     override fun onConfigure(db: SQLiteDatabase) {
@@ -30,6 +30,7 @@ internal class NetworkHistoryStore(context: Context) :
         executeAsset(db, "network_history_v2.sql")
         executeAsset(db, "network_history_v3.sql")
         executeAsset(db, "network_history_v4.sql")
+        executeAsset(db, "network_history_v5.sql")
     }
 
     private fun executeAsset(db: SQLiteDatabase, name: String) {
@@ -38,10 +39,11 @@ internal class NetworkHistoryStore(context: Context) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        require(oldVersion in 1..3 && newVersion == 4) { "Missing history migration $oldVersion -> $newVersion" }
+        require(oldVersion in 1..4 && newVersion == 5) { "Missing history migration $oldVersion -> $newVersion" }
         if (oldVersion == 1) executeAsset(db, "network_history_v2.sql")
         if (oldVersion <= 2) executeAsset(db, "network_history_v3.sql")
-        executeAsset(db, "network_history_v4.sql")
+        if (oldVersion <= 3) executeAsset(db, "network_history_v4.sql")
+        executeAsset(db, "network_history_v5.sql")
     }
 
     @Synchronized
@@ -279,7 +281,7 @@ internal class NetworkHistoryStore(context: Context) :
         db.beginTransaction()
         try {
             val stats = doctorStats(report.gateway)
-            db.insertOrThrow("doctor_session",null,ContentValues().apply {
+            val sessionId = db.insertOrThrow("doctor_session",null,ContentValues().apply {
                 put("scope",scope); put("checked_at",report.checkedAt)
                 put("external_enabled",if(report.externalEnabled) 1 else 0)
                 put("signal_dbm",report.signalDbm)
@@ -288,6 +290,14 @@ internal class NetworkHistoryStore(context: Context) :
                 put("gateway_median_ms",stats.medianMs); put("gateway_spread_ms",stats.spreadMs)
                 put("findings",report.findings.joinToString(","){it.name})
             })
+            report.externalSeries.filter { it.target in setOf("Cloudflare IPv4","Google IPv4","Cloudflare IPv6") }.distinctBy { it.target }.forEach { series ->
+                val st = doctorStats(series.samples)
+                db.insertOrThrow("doctor_target",null,ContentValues().apply {
+                    put("session_id",sessionId); put("target",series.target); put("attempted",st.attempted); put("responses",st.responses)
+                    put("timeouts",st.timeouts); put("unavailable",st.unavailable); put("median_ms",st.medianMs); put("spread_ms",st.spreadMs)
+                    put("opened",series.samples.count { it.status == com.langhost.data.model.DoctorCheck.OPEN })
+                })
+            }
             prune(db,System.currentTimeMillis())
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
@@ -299,19 +309,27 @@ internal class NetworkHistoryStore(context: Context) :
         db.beginTransaction()
         try {
             prune(db,now)
-            val rows = db.rawQuery("SELECT checked_at,external_enabled,signal_dbm,gateway_attempted,gateway_responses,gateway_timeouts,gateway_unavailable,gateway_median_ms,gateway_spread_ms,findings FROM doctor_session WHERE scope=? ORDER BY checked_at DESC,id DESC LIMIT 12",arrayOf(scope)).use { c ->
+            val rows = db.rawQuery("SELECT checked_at,external_enabled,signal_dbm,gateway_attempted,gateway_responses,gateway_timeouts,gateway_unavailable,gateway_median_ms,gateway_spread_ms,findings,id FROM doctor_session WHERE scope=? ORDER BY checked_at DESC,id DESC LIMIT 12",arrayOf(scope)).use { c ->
                 buildList {
                     while(c.moveToNext()) add(com.langhost.data.model.DoctorHistoryEntry(c.getLong(0),c.getInt(1)!=0,
                         if(c.isNull(2)) null else c.getInt(2),
                         com.langhost.data.model.DoctorStats(c.getInt(3),c.getInt(4),c.getInt(5),c.getInt(6),
                             if(c.isNull(7)) null else c.getLong(7),if(c.isNull(8)) null else c.getLong(8)),
-                        c.getString(9).split(',').mapNotNull { runCatching { com.langhost.data.model.DoctorFinding.valueOf(it) }.getOrNull() }))
+                        c.getString(9).split(',').mapNotNull { runCatching { com.langhost.data.model.DoctorFinding.valueOf(it) }.getOrNull() },
+                        readDoctorTargets(db,c.getLong(10))))
                 }
             }
             db.setTransactionSuccessful()
             return com.langhost.data.model.DoctorHistory(true,rows)
         } finally { db.endTransaction() }
     }
+
+    private fun readDoctorTargets(db: SQLiteDatabase, id: Long): List<com.langhost.data.model.DoctorTargetHistory> =
+        db.rawQuery("SELECT target,attempted,responses,timeouts,unavailable,median_ms,spread_ms,opened FROM doctor_target WHERE session_id=? ORDER BY target",arrayOf(id.toString())).use { c ->
+            buildList { while(c.moveToNext()) add(com.langhost.data.model.DoctorTargetHistory(c.getString(0),
+                com.langhost.data.model.DoctorStats(c.getInt(1),c.getInt(2),c.getInt(3),c.getInt(4),
+                    if(c.isNull(5)) null else c.getLong(5),if(c.isNull(6)) null else c.getLong(6)),c.getInt(7))) }
+        }
 
     @Synchronized
     fun clear() {

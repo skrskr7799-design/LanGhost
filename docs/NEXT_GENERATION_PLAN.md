@@ -114,3 +114,6 @@ LG-01.2: capture route generation for inventory, manual ports and security TCP s
 - Five gateway samples and three per applicable external numeric target, 150 ms spacing. Median and range of responding TCP samples only; timeout/unavailable counts separate. No pooled latency across external destinations or ICMP loss claims.
 - SQLite v4 additive migration; retain scoped diagnostic summaries for trusted Wi-Fi only, 30 days / 256 global rows, display latest 12. No raw external addresses, DNS answers or certificates stored. Clear history removes diagnostic rows. Archive failure does not invalidate live result. VPN/weak scope history intentionally unavailable.
 - Four statistics unit tests. Historical summary currently stores gateway statistics, RSSI, mode and finding codes only, not external per-target time series. Android runtime testing and actual throughput remain follow-up.
+
+## LG-05.3 — correlated diagnostic focus and target history (CI pending)
+- Prioritize portal, DNS, TLS, combined weak RSSI/mixed gateway responses, divergent external targets and external path checks; hypotheses only. No provider outage attribution. SQLite v5 stores bounded per-target TCP summaries with cascade retention, old sessions preserved. Six policy tests and one migration test. Physical tests, throughput and agent correlation remain open. No APK or main merge.
