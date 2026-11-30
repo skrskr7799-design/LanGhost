@@ -57,3 +57,7 @@ Extend masked initial preference state to dashboard, device detail, network prof
 ### LG-10A.1E final pass
 
 Channel analyzer now gates channel candidates and scan-dependent recommendations on completed, recent (five-minute), permission-granted, error-free snapshots and no active scan. Shared lifecycle wall clock updates snapshot freshness. Duplicate scan launch guarded synchronously; incomplete scan reported even if a prior timestamp exists. Existing observations remain visible for context. Static UI review complete for this pass; physical acceptance and remaining limitations tracked for stabilization.
+
+## LG-10A.2 — stabilization
+
+Preference flow read failures now emit conservative defaults (mask identifiers, disable automatic scans and monitoring), log the fallback and terminate the failed collection; cancellation and fatal errors propagate. A new collection is needed to retry. Added regression tests for persisted values, failure after an emission and cancellation. No dependency or schema upgrades during freeze. Release signing, release variant verification and physical acceptance remain open.

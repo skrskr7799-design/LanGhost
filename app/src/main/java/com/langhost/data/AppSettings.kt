@@ -10,6 +10,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "app_settings")
@@ -38,7 +39,9 @@ class AppSettings(private val context: Context) {
             autoScanOnOpen = prefs[KEY_AUTO_SCAN] ?: false,
             maskNetworkIdentifiers = prefs[KEY_MASK_IDENTIFIERS] ?: false
         )
-    }
+    }.let { flow -> settingsWithReadFallback(flow) {
+        AppLog.warning(AppLog.Component.APP_SETTINGS, AppLog.Event.SETTINGS_READ_FALLBACK)
+    } }
 
     suspend fun getOnce(): AppSettingsData =
         firstOrDefaultOnFailure(settingsFlow, AppSettingsData(maskNetworkIdentifiers = true)) {
@@ -77,4 +80,14 @@ internal suspend fun <T> firstOrDefaultOnFailure(
 } catch (_: Exception) {
     onFailure()
     fallback
+}
+
+internal fun settingsWithReadFallback(
+    flow: Flow<AppSettingsData>,
+    onFailure: () -> Unit = {}
+): Flow<AppSettingsData> = flow.catch { error ->
+    if (error is CancellationException) throw error
+    if (error !is Exception) throw error
+    onFailure()
+    emit(AppSettingsData(maskNetworkIdentifiers = true))
 }
