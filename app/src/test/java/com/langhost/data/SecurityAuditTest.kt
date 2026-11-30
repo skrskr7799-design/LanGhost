@@ -32,7 +32,7 @@ class SecurityAuditTest {
     @Test
     fun sameSsidOnAnotherBssidIsNotAutomaticallyAnEvilTwin() {
         val nearby = listOf(
-            WifiNetwork("Home", "BB:BB:BB:BB:BB:BB", -45, 2412, 1, "WPA2")
+            WifiNetwork("Home", "B8:BB:BB:BB:BB:BB", -45, 2412, 1, "WPA2")
         )
         val report = SecurityAudit.analyze(
             devices = emptyList(),
@@ -52,7 +52,7 @@ class SecurityAuditTest {
     @Test
     fun reportsKnownSecurityMismatchAsLowConfidenceSignalNotEvilTwin() {
         val nearby = listOf(
-            WifiNetwork("Home", "BB:BB:BB:BB:BB:BB", -45, 2412, 1, "WPA2")
+            WifiNetwork("Home", "B8:BB:BB:BB:BB:BB", -45, 2412, 1, "WPA2")
         )
         val report = SecurityAudit.analyze(
             devices = emptyList(),
@@ -86,7 +86,7 @@ class SecurityAuditTest {
             devices = emptyList(),
             currentSsid = "Home",
             currentBssid = "AA:AA:AA:AA:AA:AA",
-            nearby = listOf(WifiNetwork("Cafe", "BB:BB:BB:BB:BB:BB", -50, 2412, 1, "Open")),
+            nearby = listOf(WifiNetwork("Cafe", "B8:BB:BB:BB:BB:BB", -50, 2412, 1, "Open")),
             currentSecurity = "WPA2",
             scanCoverage = coverage,
             nearbyScanCompleted = true,
@@ -236,7 +236,7 @@ class SecurityAuditTest {
             devices = listOf(Device(ip = "192.168.1.10", openPorts = listOf(23), lastSeen = System.currentTimeMillis())),
             currentSsid = "Home",
             currentBssid = "AA:AA:AA:AA:AA:AA",
-            nearby = listOf(WifiNetwork("Home", "BB:BB:BB:BB:BB:BB", -45, 2412, 1, "Open")),
+            nearby = listOf(WifiNetwork("Home", "B8:BB:BB:BB:BB:BB", -45, 2412, 1, "Open")),
             currentSecurity = "WPA3-SAE",
             scanCoverage = ScanCoverage(
                 subnetCidr = "192.168.1.0/24",
@@ -338,7 +338,7 @@ class SecurityAuditTest {
     @Test
     fun transitionModeIsCompatibleWithItsWpa2AndWpa3Members() {
         val nearby = listOf(
-            WifiNetwork("Home", "BB:BB:BB:BB:BB:BB", -45, 2412, 1, "WPA2/WPA3")
+            WifiNetwork("Home", "B8:BB:BB:BB:BB:BB", -45, 2412, 1, "WPA2/WPA3")
         )
         val report = SecurityAudit.analyze(
             devices = emptyList(),
@@ -356,7 +356,7 @@ class SecurityAuditTest {
     @Test
     fun genericPskDoesNotTriggerUnsupportedSecurityMismatch() {
         val nearby = listOf(
-            WifiNetwork("Home", "BB:BB:BB:BB:BB:BB", -45, 2412, 1, "WPA3")
+            WifiNetwork("Home", "B8:BB:BB:BB:BB:BB", -45, 2412, 1, "WPA3")
         )
         val report = SecurityAudit.analyze(
             devices = emptyList(),
