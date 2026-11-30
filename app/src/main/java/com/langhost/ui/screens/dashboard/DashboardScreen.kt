@@ -204,7 +204,7 @@ fun DashboardScreen(
             }
 
             Ipv6NetworkPanel(network, state.scanCoverage.ipv6, appSettings.maskNetworkIdentifiers)
-            androidx.compose.runtime.key(network.bssid, network.ssid, network.gateway, network.ipAddress, network.netmask) {
+            androidx.compose.runtime.key(network.bssid, network.ssid, network.gateway, network.ipAddress, network.netmask, network.transport, network.isConnected) {
                 com.langhost.ui.components.NetworkHistoryPanel(viewModel, state.lastScanTime, state.isScanning)
             }
 

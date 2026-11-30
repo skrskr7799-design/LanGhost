@@ -17,5 +17,6 @@ data class NetworkHistory(
     val status: HistoryStatus = HistoryStatus.UNTRUSTED_NETWORK,
     val scans: List<HistoryScan> = emptyList(),
     val retainedIdentities: Int = 0,
-    val totalScans: Int = 0
+    val totalScans: Int = 0,
+    val lastWriteFailed: Boolean = false
 )

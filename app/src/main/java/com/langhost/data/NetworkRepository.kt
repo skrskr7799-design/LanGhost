@@ -85,6 +85,7 @@ class NetworkRepository(context: Context) {
     private val scanMutex = Mutex()
     private val scanSession = ScanSessionController()
     private val historyStore = NetworkHistoryStore(appContext)
+    @Volatile private var historyWriteFailureScope: String? = null
     val scanProgress = scanSession.progress
 
     fun cancelInventoryScan(): Boolean = scanSession.cancel()
@@ -458,9 +459,11 @@ class NetworkRepository(context: Context) {
             val archive = historyBatch(networkInfo, completedCoverage, onlineDevices, now, startedAt, System.currentTimeMillis())
             if (archive != null) {
                 currentCoroutineContext().ensureActive()
-                try { historyStore.append(archive) }
-                catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { /* The current inventory is still valid; history UI reports unavailable. */ }
+                try {
+                    historyStore.append(archive)
+                    if (historyWriteFailureScope == archive.scope) historyWriteFailureScope = null
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { historyWriteFailureScope = archive.scope }
             }
             // Persist only a published observation batch, not an abandoned scan.
             devicePreferences.saveKnownIds(knownDevices.map { it.stableId }, onlineDevices)
@@ -490,13 +493,16 @@ class NetworkRepository(context: Context) {
         val result = try { historyStore.read(scope, System.currentTimeMillis()) }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { com.langhost.data.model.NetworkHistory(com.langhost.data.model.HistoryStatus.UNAVAILABLE) }
-        if (trustedHistoryScope(_networkInfo.value) == scope) result else com.langhost.data.model.NetworkHistory()
+        if (trustedHistoryScope(_networkInfo.value) == scope)
+            result.copy(lastWriteFailed = historyWriteFailureScope == scope)
+        else com.langhost.data.model.NetworkHistory()
     }
 
     suspend fun clearNetworkHistory(): Boolean = withContext(Dispatchers.IO) {
         if (!scanMutex.tryLock()) return@withContext false
         try {
             historyStore.clear()
+            historyWriteFailureScope = null
             true
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { false }

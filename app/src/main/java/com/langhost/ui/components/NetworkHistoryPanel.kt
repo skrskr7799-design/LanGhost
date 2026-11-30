@@ -44,6 +44,7 @@ fun NetworkHistoryPanel(viewModel: DashboardViewModel, lastScanTime: Long, scann
                     }
                 }
             }
+            if (history?.lastWriteFailed == true) Text("Последнее сканирование не удалось записать в архив. Текущий инвентарь доступен.", style = MaterialTheme.typography.bodySmall, color = Warning)
             Text("До 30 дней, максимум 256 сканирований на все сети. Наблюдение адреса не доказывает физическую идентичность.", style = MaterialTheme.typography.bodySmall, color = TextTertiary)
             if (error) Text("Очистка не выполнена. Повторите после окончания сканирования.", style = MaterialTheme.typography.bodySmall, color = Warning)
             TextButton(onClick = { confirm = true }, enabled = !scanning && !clearing) { Text("Очистить историю всех сетей") }
