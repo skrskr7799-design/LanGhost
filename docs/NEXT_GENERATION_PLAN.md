@@ -135,3 +135,6 @@ SQLite v6 retains dedicated audit outcomes and explicit CLOSED→OPEN transition
 
 ## LG-06.4 — release hardening
 Dedicated TCP audit targets must be positively confirmed in the latest inventory; no retained stale endpoint targets. Empty audits not archived. TCP history pruned on general history maintenance, bounded per session. SQLite v1–v6 migration, scope and cascade tests. Physical Android migration, route races and MAC spoofing limitations remain release validation items.
+
+## LG-07.1 — width-aware spectral estimate
+Android scan width and center frequencies, 20/40/80/160/320 and noncontiguous 80+80, conservative primary-only fallback, 20 MHz candidate overlap, no measured airtime or regulatory recommendation. Three regression tests. UI redesign deferred to LG-08 discussion.

@@ -1,7 +1,6 @@
 package com.langhost.data
 
 import com.langhost.data.model.WifiNetwork
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 data class ChannelLoad(
@@ -47,20 +46,17 @@ object ChannelAnalyzer {
 
         val band24 = preferred24.map { channel ->
             val center = frequency24(channel)
-            val overlapping = g24.filter { abs(it.frequencyMhz - center) < 25 }
-            load(channel, "2.4", overlapping, center, 25)
+            load(channel, "2.4", g24, center, 22)
         }.sortedBy { it.score }
 
         val band5 = channels5.map { channel ->
             val center = 5000 + channel * 5
-            val observed = g5.filter { it.channel == channel }
-            load(channel, "5", observed, center, 0)
+            load(channel, "5", g5, center, 20)
         }.sortedBy { it.score }
 
         val band6 = channels6.map { channel ->
             val center = 5950 + channel * 5
-            val observed = g6.filter { it.channel == channel }
-            load(channel, "6", observed, center, 0)
+            load(channel, "6", g6, center, 20)
         }.sortedBy { it.score }
 
         val best24 = if (g24.isNotEmpty()) band24.minByOrNull { it.score }?.channel else null
@@ -68,12 +64,13 @@ object ChannelAnalyzer {
         val best6 = if (g6.isNotEmpty()) band6.minByOrNull { it.score }?.channel else null
 
         val recommendation = buildList {
-            if (best24 != null) add("2.4 ГГц: наименьшая оценка помех у канала $best24")
-            if (best5 != null && g5.isNotEmpty()) add("5 ГГц: среди проверенных каналов свободнее $best5")
-            if (best6 != null) add("6 ГГц: среди проверенных каналов свободнее $best6")
+            if (best24 != null) add("2.4 ГГц: меньше наблюдаемое перекрытие у канала $best24")
+            if (best5 != null && g5.isNotEmpty()) add("5 ГГц: меньше наблюдаемое перекрытие у канала $best5")
+            if (best6 != null) add("6 ГГц: меньше наблюдаемое перекрытие у канала $best6")
             if (best24 == null && best5 == null && best6 == null) {
                 add("Недостаточно данных для рекомендации. Просканируйте соседние сети")
             }
+            if (best24 != null || best5 != null || best6 != null) add("Оценка для полосы 20 МГц; доступность каналов зависит от региона и роутера")
             if (currentChannel > 0) add("Сейчас используется канал $currentChannel")
         }.joinToString(". ")
 
@@ -95,22 +92,19 @@ object ChannelAnalyzer {
         centerFrequencyMhz: Int,
         overlapWidthMhz: Int
     ): ChannelLoad {
-        val score = overlapping.sumOf { network ->
-            val distance = abs(network.frequencyMhz - centerFrequencyMhz)
-            val proximity = if (overlapWidthMhz == 0) {
-                if (distance == 0) 1.0 else 0.0
-            } else {
-                (1.0 - distance.toDouble() / overlapWidthMhz).coerceAtLeast(0.0)
-            }
-            // Stronger nearby access points contribute more to the estimate.
+        val contributions = overlapping.mapNotNull { network ->
+            val proximity = spectralOverlap(network, centerFrequencyMhz, overlapWidthMhz)
+            if (proximity <= 0.0) null else network to proximity
+        }
+        val score = contributions.sumOf { (network, proximity) ->
             val signalWeight = ((network.signalDbm + 100) / 60.0).coerceIn(0.0, 1.0)
             (proximity * (1.0 + signalWeight * 2.0) * 100).roundToInt()
         }
         return ChannelLoad(
             channel = channel,
             band = band,
-            networkCount = overlapping.size,
-            strongestDbm = overlapping.maxOfOrNull { it.signalDbm } ?: -100,
+            networkCount = contributions.size,
+            strongestDbm = contributions.maxOfOrNull { it.first.signalDbm } ?: -100,
             score = score
         )
     }

@@ -131,7 +131,13 @@ internal class AndroidWifiScanPlatform(
                     frequencyMhz = frequency,
                     channel = WifiChannel.fromFrequencyMhz(frequency),
                     security = WifiSecurity.classify(result.capabilities.orEmpty()),
-                    isCurrent = !result.BSSID.isNullOrBlank() && result.BSSID == activeBssid
+                    isCurrent = !result.BSSID.isNullOrBlank() && result.BSSID == activeBssid,
+                    channelWidthMhz = when(result.channelWidth) {
+                        0 -> 20; 1 -> 40; 2 -> 80; 3 -> 160; 4 -> 160; 5 -> 320; else -> null
+                    },
+                    centerFrequency0Mhz = result.centerFreq0.takeIf { it > 0 },
+                    centerFrequency1Mhz = result.centerFreq1.takeIf { it > 0 },
+                    nonContiguous80 = result.channelWidth == 4
                 )
             }
             .filter { it.bssid.isNotBlank() }
