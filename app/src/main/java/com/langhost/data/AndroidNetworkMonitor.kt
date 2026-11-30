@@ -91,7 +91,9 @@ internal class AndroidNetworkMonitor(
         // WifiManager.connectionInfo in readSnapshot() instead.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-            (capabilities.transportInfo as? WifiInfo)?.let { wifiInfoByNetwork[network] = it }
+            val info = capabilities.transportInfo as? WifiInfo
+            if (info != null) wifiInfoByNetwork[network] = info
+            else wifiInfoByNetwork.remove(network)
         } else {
             wifiInfoByNetwork.remove(network)
         }
@@ -197,7 +199,7 @@ internal class AndroidNetworkMonitor(
             )
         } catch (_: Exception) {
             AppLog.warning(AppLog.Component.NETWORK_MONITOR, AppLog.Event.SNAPSHOT_READ_FAILED)
-            AndroidNetworkSnapshot(NetworkInfo(), connectivityManager.activeNetwork)
+            AndroidNetworkSnapshot(NetworkInfo(), network)
         }
     }
 

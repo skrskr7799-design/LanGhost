@@ -25,3 +25,7 @@ Reviewed SQL assets v1–v6 and SQLiteOpenHelper upgrade paths. Foreign keys ena
 ## LG-10A.1C — second pass
 
 Added Python SQLite regression coverage for all five upgrade paths to v6, integrity/foreign key checks and clear cascades. CI already discovers test_*.py. Clear acknowledgements before database clear; abort on preference failure. This is intentionally not a cross-store atomic transaction: if SQLite clear fails, acknowledgements may be lost but stale acknowledgements cannot survive successful history clear. Android instrumentation still pending.
+
+## LG-10A.1D — first pass
+
+Remove stale WifiInfo on missing transport info callback; preserve original network token on snapshot failure. Remove redundant per-port full network refresh for manual/security port batches (batch checkpoint remains; repository socket creation independently checks captured Android route and generation). Serialize share file creation and tolerate concurrent directory creation. Socket caps and use/finally cleanup reviewed; blocking connect cancellation remains bounded by connect timeout, not immediate. No measured performance claims; physical profiling pending.
