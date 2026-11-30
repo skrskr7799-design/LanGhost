@@ -80,5 +80,8 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun cancelScan() { repository.cancelInventoryScan() }
 
+    suspend fun readNetworkHistory() = repository.readNetworkHistory()
+    suspend fun clearNetworkHistory() = repository.clearNetworkHistory()
+
     fun getDevice(ip: String): Device? = repository.getDevice(ip)
 }

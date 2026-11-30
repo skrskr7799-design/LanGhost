@@ -84,6 +84,7 @@ class NetworkRepository(context: Context) {
     private val devicesCache = ConcurrentHashMap<String, Device>()
     private val scanMutex = Mutex()
     private val scanSession = ScanSessionController()
+    private val historyStore = NetworkHistoryStore(appContext)
     val scanProgress = scanSession.progress
 
     fun cancelInventoryScan(): Boolean = scanSession.cancel()
@@ -289,6 +290,7 @@ class NetworkRepository(context: Context) {
         }
         _isScanning.value = true
         var terminal = ScanStage.UNAVAILABLE
+        val startedAt = System.currentTimeMillis()
         try {
             refreshNetworkInfo()
             val networkInfo = _networkInfo.value
@@ -452,6 +454,14 @@ class NetworkRepository(context: Context) {
                 terminal = ScanStage.NETWORK_CHANGED
                 return@withContext null
             }
+            // Archive only the actual fresh observations, never the retained inventory cache.
+            val archive = historyBatch(networkInfo, completedCoverage, onlineDevices, now, startedAt, System.currentTimeMillis())
+            if (archive != null) {
+                currentCoroutineContext().ensureActive()
+                try { historyStore.append(archive) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { /* The current inventory is still valid; history UI reports unavailable. */ }
+            }
             // Persist only a published observation batch, not an abandoned scan.
             devicePreferences.saveKnownIds(knownDevices.map { it.stableId }, onlineDevices)
             terminal = ScanStage.COMPLETED
@@ -472,6 +482,25 @@ class NetworkRepository(context: Context) {
             _isScanning.value = false
             scanMutex.unlock()
         }
+    }
+
+    suspend fun readNetworkHistory(): com.langhost.data.model.NetworkHistory = withContext(Dispatchers.IO) {
+        val scope = trustedHistoryScope(_networkInfo.value)
+            ?: return@withContext com.langhost.data.model.NetworkHistory()
+        val result = try { historyStore.read(scope, System.currentTimeMillis()) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { com.langhost.data.model.NetworkHistory(com.langhost.data.model.HistoryStatus.UNAVAILABLE) }
+        if (trustedHistoryScope(_networkInfo.value) == scope) result else com.langhost.data.model.NetworkHistory()
+    }
+
+    suspend fun clearNetworkHistory(): Boolean = withContext(Dispatchers.IO) {
+        if (!scanMutex.tryLock()) return@withContext false
+        try {
+            historyStore.clear()
+            true
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { false }
+        finally { scanMutex.unlock() }
     }
 
     private fun readArpTable(interfaceName: String): ArpTableReadResult {

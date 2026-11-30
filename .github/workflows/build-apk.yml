@@ -60,8 +60,8 @@ jobs:
       - name: Verify Gradle Wrapper
         run: ./gradlew --version
 
-      - name: Test IEEE registry importer
-        run: python3 -m unittest discover -s tools -p 'test_import_ieee_registry.py'
+      - name: Test registry importer and SQLite schema
+        run: python3 -m unittest discover -s tools -p 'test_*.py'
 
       - name: Run Android Lint and unit tests
         run: ./gradlew --no-daemon --stacktrace :app:lintDebug :app:testDebugUnitTest
