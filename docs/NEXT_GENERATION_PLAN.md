@@ -117,3 +117,6 @@ LG-01.2: capture route generation for inventory, manual ports and security TCP s
 
 ## LG-05.3 — correlated diagnostic focus and target history (CI pending)
 - Prioritize portal, DNS, TLS, combined weak RSSI/mixed gateway responses, divergent external targets and external path checks; hypotheses only. No provider outage attribution. SQLite v5 stores bounded per-target TCP summaries with cascade retention, old sessions preserved. Six policy tests and one migration test. Physical tests, throughput and agent correlation remain open. No APK or main merge.
+
+## LG-06.1 — evidence-first security findings (CI pending)
+- Replace security screen score dial with severity counts, keep legacy score API for compatibility. Explicit evidence and limits for TCP findings; no internet exposure or vulnerability claims. Stale audit counts suppressed, exact SSID comparison and valid BSSID requirement, privacy formatting of finding details. Generic ConnectException no longer implies closed port; regression test. Baseline integration and service drift follow. No APK or main merge.

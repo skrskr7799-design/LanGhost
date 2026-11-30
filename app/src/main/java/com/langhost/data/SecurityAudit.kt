@@ -9,7 +9,9 @@ import com.langhost.data.model.WifiNetwork
 data class SecurityFinding(
     val severity: Severity,
     val title: String,
-    val detail: String
+    val detail: String,
+    val evidence: String = "",
+    val limitation: String = ""
 ) {
     enum class Severity { HIGH, MEDIUM, LOW, INFO }
 }
@@ -66,7 +68,7 @@ object SecurityAudit {
             it.isOnline && !it.isLocalDevice &&
                 (!requiresFreshness || it.networkScope == currentNetworkScope)
         }
-        val portEvidence = auditedTargets.flatMap { it.auditedPortResults }
+        val portEvidence = if (effectiveServiceScanCompleted) auditedTargets.flatMap { it.auditedPortResults } else emptyList()
         val openPortCount = portEvidence.count { it.status == PortAuditStatus.OPEN }
         val closedPortCount = portEvidence.count { it.status == PortAuditStatus.CLOSED }
         val filteredPortCount = portEvidence.count { it.status == PortAuditStatus.FILTERED }
@@ -169,8 +171,9 @@ object SecurityAudit {
         ) {
             nearby.filter { accessPoint ->
                 val candidateFamilies = securityFamilies(accessPoint.security)
-                accessPoint.ssid.equals(currentSsid, ignoreCase = true) &&
-                    accessPoint.bssid.isNotBlank() &&
+                accessPoint.ssid == currentSsid &&
+                    com.langhost.data.network.NetworkIdentity.knownBssid(accessPoint.bssid) != null &&
+                    com.langhost.data.network.NetworkIdentity.knownBssid(currentBssid) != null &&
                     !accessPoint.bssid.equals(currentBssid, ignoreCase = true) &&
                     candidateFamilies.isNotEmpty() &&
                     candidateFamilies.intersect(currentFamilies).isEmpty()
@@ -264,7 +267,12 @@ object SecurityAudit {
 
         return SecurityReport(
             score = score,
-            findings = findings,
+            findings = findings.map { finding ->
+                if (finding.title.startsWith("Открыт TCP-порт")) finding.copy(
+                    evidence = "Успешное TCP-подключение с этого устройства в локальной сети.",
+                    limitation = "Не подтверждает протокол, уязвимость, отсутствие аутентификации или доступ из интернета."
+                ) else finding
+            },
             securityMismatches = securityMismatches,
             coveragePercent = scanCoverage.coveragePercent,
             deviceScanCompleted = deviceScanCompleted,

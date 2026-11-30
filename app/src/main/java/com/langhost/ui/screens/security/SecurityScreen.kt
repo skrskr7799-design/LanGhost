@@ -31,7 +31,6 @@ import com.langhost.ui.components.ContentPanel
 import com.langhost.ui.components.ErrorState
 import com.langhost.ui.components.MetricTile
 import com.langhost.ui.components.PageHeading
-import com.langhost.ui.components.SecurityScoreDial
 import com.langhost.ui.components.SectionHeading
 import com.langhost.ui.components.StatusBadge
 import com.langhost.ui.components.StatusTone
@@ -161,7 +160,7 @@ fun SecurityScreen(onBack: () -> Unit) {
                     if (expanded) {
                         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             SecurityPosturePanel(
-                                score = report.score,
+                                findings = report.findings,
                                 isConnected = network.isConnected,
                                 ssid = network.ssid,
                                 security = network.security,
@@ -178,7 +177,7 @@ fun SecurityScreen(onBack: () -> Unit) {
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             SecurityPosturePanel(
-                                score = report.score,
+                                findings = report.findings,
                                 isConnected = network.isConnected,
                                 ssid = network.ssid,
                                 security = network.security
@@ -415,7 +414,7 @@ fun SecurityScreen(onBack: () -> Unit) {
 
 @Composable
 private fun SecurityPosturePanel(
-    score: Int?,
+    findings: List<SecurityFinding>,
     isConnected: Boolean,
     ssid: String,
     security: String,
@@ -430,26 +429,23 @@ private fun SecurityPosturePanel(
                     tone = if (isConnected) StatusTone.Success else StatusTone.Warning
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                SecurityScoreDial(score = score, modifier = Modifier.size(116.dp))
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(
-                        if (score == null) "Оценка не рассчитана" else "Индекс проверенных признаков",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = TextPrimary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        if (score == null) {
-                            "Недостаточно свежих и полных доказательств. Это не нулевой балл."
-                        } else {
-                            "Результат ограничен фактически проверенными данными и не является гарантией безопасности."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                listOf(SecurityFinding.Severity.HIGH, SecurityFinding.Severity.MEDIUM, SecurityFinding.Severity.LOW).forEach { severity ->
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(findings.count { it.severity == severity }.toString(), style = MaterialTheme.typography.headlineMedium, color = when(severity) {
+                            SecurityFinding.Severity.HIGH -> Danger
+                            SecurityFinding.Severity.MEDIUM -> Warning
+                            else -> TextPrimary
+                        })
+                        Text(when(severity) {
+                            SecurityFinding.Severity.HIGH -> "Высокий"
+                            SecurityFinding.Severity.MEDIUM -> "Средний"
+                            else -> "Низкий"
+                        }, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                    }
                 }
             }
+            Text("Количество наблюдений по приоритету, не индекс защищённости. Ноль находок не гарантирует безопасность.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             HorizontalDivider(color = Divider)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(Icons.Default.Wifi, contentDescription = null, tint = AccentCyan)
@@ -649,8 +645,7 @@ private fun FindingCard(
 ) {
     val safeDetail = if (maskIdentifiers) {
         devices.fold(finding.detail) { text, device ->
-            if (device.ip.isBlank()) text
-            else text.replace(device.ip, PrivacyFormatter.ip(device.ip, true))
+            PrivacyFormatter.deviceText(text, device, true)
         }
     } else finding.detail
 
@@ -682,6 +677,8 @@ private fun FindingCard(
                     StatusBadge(severityLabel, tone)
                 }
                 Text(safeDetail, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                if (finding.evidence.isNotBlank()) Text("Доказательство: ${finding.evidence}", style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                if (finding.limitation.isNotBlank()) Text("Ограничение: ${finding.limitation}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             }
         }
     }
@@ -697,7 +694,7 @@ private fun ChangeRow(title: String, detail: String, appeared: Boolean) {
         Icon(
             if (appeared) Icons.Default.AddCircle else Icons.Default.RemoveCircle,
             contentDescription = null,
-            tint = if (appeared) Success else Danger
+            tint = if (appeared) AccentCyan else TextSecondary
         )
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, color = TextPrimary, style = MaterialTheme.typography.bodyMedium)
