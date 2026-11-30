@@ -1,6 +1,13 @@
 package com.langhost.ui.components
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -23,12 +30,12 @@ fun NetworkDoctorPanel(repository: NetworkRepository) {
     var stage by remember(route) { mutableStateOf<DoctorStage?>(null) }
     var error by remember(route) { mutableStateOf("") }
     var job by remember { mutableStateOf<Job?>(null) }
-    var external by remember { mutableStateOf(false) }
+    var external by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(route) { job?.cancel(); job = null }
-    ContentPanel {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("NETWORK DOCTOR",color = AccentCyan,style = MaterialTheme.typography.labelMedium)
+    Surface(shape=CutCornerShape(16.dp),color=Surface,border=BorderStroke(1.dp,Border)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("NETWORK DOCTOR",color = Primary,style = MaterialTheme.typography.labelMedium)
             Text("Почему сеть работает плохо?",color = TextPrimary,style = MaterialTheme.typography.titleLarge)
             Text("Проверка текущего маршрута Android. VPN не обходится. Результат отражает только измеренные участки.",color = TextSecondary,style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp),verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -39,11 +46,13 @@ fun NetworkDoctorPanel(repository: NetworkRepository) {
                 }
             }
             Button(onClick = {
+                if(job?.isActive == true) return@Button
                 val capturedRoute = route
+                val includeExternal = external
+                error = ""; report = null; stage = DoctorStage.LOCAL
                 job = scope.launch {
-                    error = ""; report = null; stage = DoctorStage.LOCAL
                     try {
-                        val result = repository.runNetworkDoctor(external) { next ->
+                        val result = repository.runNetworkDoctor(includeExternal) { next ->
                             // Snapshot state updates are thread-safe; never attach stale report after a route switch.
                             if (repository.diagnosticRouteRevision.value == capturedRoute) stage = next
                         }
@@ -54,12 +63,13 @@ fun NetworkDoctorPanel(repository: NetworkRepository) {
                     } catch (cancelled: CancellationException) {
                         if (repository.diagnosticRouteRevision.value == capturedRoute) error = "Проверка отменена или маршрут недоступен."
                         throw cancelled
-                    } catch (_: Exception) { error = "Не удалось выполнить диагностику." }
+                    } catch (_: Exception) { if(repository.diagnosticRouteRevision.value == capturedRoute) error = "Не удалось выполнить диагностику." }
                     finally { if (repository.diagnosticRouteRevision.value == capturedRoute) stage = null }
                 }
-            },enabled = stage == null && !scanning,modifier = Modifier.fillMaxWidth()) { Text("Запустить диагностику") }
+            },enabled = stage == null && !scanning,shape=CutCornerShape(10.dp),modifier = Modifier.fillMaxWidth()) { Text("Запустить диагностику") }
             stage?.let {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                DoctorProgress(it,external)
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(),color=Primary)
                 Text(when(it) {
                     DoctorStage.LOCAL -> "Локальная сеть и шлюз"
                     DoctorStage.INTERNET -> "Доступность внешних адресов"
@@ -102,6 +112,9 @@ private fun DoctorResults(report: DoctorReport) {
     } else Text("Внешние проверки не запускались.",color = TextSecondary,style = MaterialTheme.typography.bodySmall)
     HorizontalDivider()
     val focus = com.langhost.data.doctorFocus(report)
+    Surface(shape=CutCornerShape(12.dp),color=SurfaceHighlight,border=BorderStroke(1.dp,Primary.copy(alpha=.35f))) {
+    Column(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(SurfaceHighlight,SurfaceElevated))).padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+    Text("ЛОКАЛИЗАЦИЯ ПРОБЛЕМЫ",color=Primary,style=MaterialTheme.typography.labelSmall)
     Text(when(focus) {
         DoctorFocus.PORTAL -> "Приоритет: авторизация сети"
         DoctorFocus.DNS -> "Приоритет: проверить DNS"
@@ -112,7 +125,9 @@ private fun DoctorResults(report: DoctorReport) {
         DoctorFocus.TESTED_OK -> "Проверенные внешние участки доступны"
         DoctorFocus.UNKNOWN -> "Причина пока не локализована"
     },color = TextPrimary,style = MaterialTheme.typography.titleMedium)
-    Text("Приоритет проверки — гипотеза, а не доказанная причина.",color = TextTertiary,style = MaterialTheme.typography.bodySmall)
+    Text("Приоритет проверки — гипотеза, а не доказанная причина.",color = TextSecondary,style = MaterialTheme.typography.bodySmall)
+    }
+    }
     Text("ВЫВОДЫ И РЕКОМЕНДАЦИИ",color = TextSecondary,style = MaterialTheme.typography.labelMedium)
     report.findings.forEach { finding ->
         val (title,body) = when(finding) {
@@ -128,8 +143,12 @@ private fun DoctorResults(report: DoctorReport) {
             DoctorFinding.TESTED_PATH_OK -> "Проверенные внешние участки работают" to "TCP, DNS и TLS подтверждены для выбранных целей. Скорость и остальные сервисы не измерялись."
             DoctorFinding.INSUFFICIENT_EVIDENCE -> "Недостаточно данных для диагноза" to "Повторите проверку или включите внешние тесты, если это допустимо."
         }
-        Text(title,color = if(finding == DoctorFinding.TESTED_PATH_OK) Success else TextPrimary,style = MaterialTheme.typography.titleSmall)
-        Text(body,color = TextSecondary,style = MaterialTheme.typography.bodySmall)
+        Surface(shape=LanGhostShapes.card,color=SurfaceElevated,border=BorderStroke(1.dp,Border)) {
+            Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                Text(title,color = if(finding == DoctorFinding.TESTED_PATH_OK) Success else TextPrimary,style = MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
+                Text(body,color = TextSecondary,style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
     Text("Задержки относятся к TCP/DNS/TLS, не к ICMP ping. PHY-скорость не равна скорости интернета.",color = TextTertiary,style = MaterialTheme.typography.bodySmall)
 }
@@ -151,10 +170,32 @@ private fun DoctorHistorySection(history: DoctorHistory) {
     if (history.entries.isEmpty()) Text("Пока нет записей.",color = TextSecondary,style = MaterialTheme.typography.bodySmall)
     history.entries.forEach { entry ->
         val date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(java.util.Date(entry.checkedAt))
+        Surface(shape=LanGhostShapes.card,color=SurfaceElevated,border=BorderStroke(1.dp,Border)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
         Text("$date · ${if(entry.externalEnabled) "с интернетом" else "локально"}",color = TextPrimary,style = MaterialTheme.typography.titleSmall)
         Text("Шлюз: ${statsText(entry.gateway)} · RSSI: ${entry.signalDbm?.let { "$it dBm" } ?: "—"}",color = TextSecondary,style = MaterialTheme.typography.bodySmall)
         entry.targets.forEach { target -> Text("${target.target}: ${target.opened} подключений · ${statsText(target.stats)}",color = TextSecondary,style = MaterialTheme.typography.bodySmall) }
         Text("Выводы: ${entry.findings.size}",color = TextTertiary,style = MaterialTheme.typography.bodySmall)
+        }
+        }
     }
     Text("Разброс — максимум минус минимум измеренных TCP-задержек, не ICMP jitter. История не доказывает непрерывную доступность.",color = TextTertiary,style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+private fun DoctorProgress(stage:DoctorStage,external:Boolean) {
+    val stages=if(external) listOf(DoctorStage.LOCAL to "Локальная сеть",DoctorStage.INTERNET to "Внешний TCP",DoctorStage.DNS to "DNS",DoctorStage.TLS to "TLS",DoctorStage.COMPLETE to "Результат") else listOf(DoctorStage.LOCAL to "Локальная сеть",DoctorStage.COMPLETE to "Результат")
+    val active=stages.indexOfFirst { it.first==stage }
+    Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        stages.forEachIndexed { index,item ->
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                val tone=if(index==active) Primary else TextSecondary
+                Box(Modifier.size(24.dp).background(tone.copy(alpha=.12f),CutCornerShape(5.dp)),contentAlignment=Alignment.Center) {
+                    Text((index+1).toString(),color=tone,style=TechnicalTypography)
+                }
+                Text(item.second,modifier=Modifier.weight(1f),color=if(index==active) TextPrimary else TextSecondary,style=MaterialTheme.typography.bodySmall)
+                Text(if(index==active) "Выполняется" else if(active>=0 && index<active) "Этап пройден" else "Ожидает",color=tone,style=MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
 }
