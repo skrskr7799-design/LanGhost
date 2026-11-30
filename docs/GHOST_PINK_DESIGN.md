@@ -12,3 +12,5 @@ LG-08.4A: cut-corner inventory, selected tablet row, compact filters, privacy-aw
 LG-08.4B: branded dossier header, gradient identity panel, confirmation timestamp, adaptive identity/actions columns, wrapped technical facts, masked hostname and protocol details, explicit TCP evidence limitations. Existing history and operations retained. Device rendering pending.
 
 LG-08.5A: Wi-Fi inventory Ghost Pink surfaces, adaptive split view, scrollable band filters, saved controls, periodic snapshot freshness, masked SSID across inventory and summaries, RSSI chart grid. Signal colors retain meaning; no new measurements. Physical validation pending.
+
+LG-08.5B: frequency-proportional rectangular occupied-band visualization using the same segment geometry as overlap calculation, RSSI axis, current BSSID accent, band-scoped candidates, suppression after unsuccessful scans, scrollable tablet inventory. Not a spectrum measurement. Physical rendering pending.
