@@ -267,6 +267,9 @@ class NetworkRepository(context: Context) {
 
     }
 
+    private val signalHistory = WifiSignalHistory()
+    internal val wifiSignalSamples = signalHistory.samples
+
     suspend fun scanNearbyNetworks(): List<WifiNetwork> = withContext(Dispatchers.IO + captureScanRoute()) {
         refreshNetworkInfo()
         val scanScope = currentNetworkScope()
@@ -279,6 +282,9 @@ class NetworkRepository(context: Context) {
         val committed = scanScope?.let { expected ->
             commitIfCurrentNetwork(expected) {
                 _nearbyNetworks.value = batch.results
+                val trustedScope = trustedHistoryScope(_networkInfo.value)
+                val bssid = _networkInfo.value.bssid
+                signalHistory.observe(trustedScope, bssid, batch.results, batch.updated, android.os.SystemClock.elapsedRealtime())
                 if (batch.updated) _nearbyScanTime.value = completedAt
                 _nearbyScanCompleted.value = batch.updated ||
                     (_nearbyScanTime.value > 0L && completedAt - _nearbyScanTime.value <= NEARBY_SCAN_FRESHNESS_MS)

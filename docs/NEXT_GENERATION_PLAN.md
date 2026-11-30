@@ -141,3 +141,6 @@ Android scan width and center frequencies, 20/40/80/160/320 and noncontiguous 80
 
 ## LG-07.2 — Wi-Fi environment metadata
 ScanResult monotonic observation timestamp, Android API 30+ advertised Wi-Fi standard, positive PMF/WPS markers, width and center frequencies exposed in existing cards. Missing markers do not prove disabled security. Per-row age refreshed every 15 seconds. Two policy tests; physical device validation pending. Full redesign deferred.
+
+## LG-07.3 — session RSSI history
+Current trusted AP only, fresh updated manual scans, monotonic timestamps, duplicate rejection, 120 samples / 30 minutes in memory, median and range after three observations. No background scanning or persistent neighbor tracking. UI chart and two policy tests. Full redesign deferred.

@@ -51,6 +51,10 @@ fun NearbyNetworksScreen(onBack: () -> Unit) {
     val repo = remember { NetworkRepository.getInstance(context) }
     val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsState(initial = AppSettingsData())
     val networks by repo.nearbyNetworks.collectAsState()
+    val signalSamples by repo.wifiSignalSamples.collectAsState()
+    val currentNetwork by repo.networkInfo.collectAsState()
+    val signalScope = com.langhost.data.trustedHistoryScope(currentNetwork)
+    val visibleSamples = signalSamples.filter { it.scope == signalScope && it.bssid.equals(currentNetwork.bssid,ignoreCase=true) }
     val scanCompleted by repo.nearbyScanCompleted.collectAsState()
     val scanTime by repo.nearbyScanTime.collectAsState()
     var scanning by remember { mutableStateOf(false) }
@@ -155,6 +159,7 @@ fun NearbyNetworksScreen(onBack: () -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         WifiEnvironmentPanel(networks.size, count24, count5, count6, fresh, scanCompleted, scanning, lastScan, scanError, ::scan)
+                        WifiSignalPanel(visibleSamples)
                         WifiBandPanel("2.4 ГГц", networks.filter { it.frequencyBand == "2.4 GHz" })
                         WifiBandPanel("5 ГГц", networks.filter { it.frequencyBand == "5 GHz" })
                         WifiBandPanel("6 ГГц", networks.filter { it.frequencyBand == "6 GHz" })
@@ -168,6 +173,7 @@ fun NearbyNetworksScreen(onBack: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item { WifiEnvironmentPanel(networks.size, count24, count5, count6, fresh, scanCompleted, scanning, lastScan, scanError, ::scan) }
+                    item { WifiSignalPanel(visibleSamples) }
                     item {
                         if (!permissionState.allPermissionsGranted) {
                             Button(onClick = { permissionState.launchMultiplePermissionRequest() }, modifier = Modifier.fillMaxWidth()) {
@@ -463,3 +469,30 @@ private fun WifiDetail(label: String, value: String, modifier: Modifier = Modifi
 private fun signalColor(dbm: Int) = when { dbm >= -60 -> Success; dbm >= -70 -> Warning; else -> Danger }
 private fun signalDescription(dbm: Int) = when { dbm >= -50 -> "Отличный"; dbm >= -60 -> "Хороший"; dbm >= -70 -> "Средний"; dbm >= -80 -> "Слабый"; else -> "Очень слабый" }
 private fun signalBars(dbm: Int) = when { dbm >= -50 -> 5; dbm >= -60 -> 4; dbm >= -70 -> 3; dbm >= -80 -> 2; else -> 1 }
+
+@Composable
+private fun WifiSignalPanel(samples: List<com.langhost.data.WifiSignalSample>) {
+    var now by remember { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
+    LaunchedEffect(Unit) { while(true) { now = android.os.SystemClock.elapsedRealtime(); kotlinx.coroutines.delay(15000) } }
+    val recent = samples.filter { now-it.elapsedMs in 0..1800000 }
+    val stats = com.langhost.data.wifiSignalStats(recent)
+    Surface(color = Surface,shape = RoundedCornerShape(18.dp),border = BorderStroke(1.dp,Border)) {
+        Column(Modifier.fillMaxWidth().padding(15.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Динамика сигнала",style = MaterialTheme.typography.titleMedium,color = TextPrimary)
+            Text("Текущая точка доступа · свежие ручные сканирования · до 30 минут",style = MaterialTheme.typography.bodySmall,color = TextSecondary)
+            if(stats == null) Text("Нужно не менее трёх отдельных наблюдений.",color = TextSecondary)
+            else {
+                Text("Медиана: ${stats.medianDbm} dBm · разброс: ${stats.spreadDb} dB",color = TextPrimary)
+                Text("Наблюдений: ${recent.size} · ${if(stats.spreadDb >= 12) "заметный разброс" else "небольшой разброс"}",color = TextSecondary)
+                androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(90.dp)) {
+                    val first = recent.first().elapsedMs
+                    val duration = (recent.last().elapsedMs-first).coerceAtLeast(1)
+                    val points = recent.map { androidx.compose.ui.geometry.Offset(((it.elapsedMs-first).toFloat()/duration)*size.width,((-it.dbm-20).coerceIn(0,80)/80f)*size.height) }
+                    points.zipWithNext().forEach { (a,b) -> drawLine(AccentCyan,a,b,strokeWidth=2.dp.toPx()) }
+                    points.forEach { drawCircle(AccentCyan,3.dp.toPx(),it) }
+                }
+                Text("Разброс RSSI не измеряет потери пакетов или скорость.",style = MaterialTheme.typography.bodySmall,color = TextTertiary)
+            }
+        }
+    }
+}
