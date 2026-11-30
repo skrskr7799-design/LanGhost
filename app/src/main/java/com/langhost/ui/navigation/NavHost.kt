@@ -1,6 +1,11 @@
 package com.langhost.ui.navigation
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import com.langhost.ui.theme.LanGhostMotion
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -190,9 +195,10 @@ fun LanGhostNavHost(windowSizeClass: WindowSizeClass? = null) {
 
 @Composable
 private fun NavigationEntry(destination:PrimaryDestination,selected:Boolean,onClick:()->Unit,compact:Boolean,modifier:Modifier=Modifier) {
-    val tint=if(selected) Primary else TextSecondary
+    val tint by animateColorAsState(if(selected) Primary else TextSecondary, animationSpec=tween(LanGhostMotion.quickMs), label="navigation tint")
+    val entryColor by animateColorAsState(if(selected) SurfaceHighlight else Color.Transparent, animationSpec=tween(LanGhostMotion.quickMs), label="navigation surface")
     Surface(onClick=onClick,modifier=modifier.semantics { this.selected=selected; this.role=Role.Tab },
-        shape=CutCornerShape(9.dp),color=if(selected) SurfaceHighlight else Color.Transparent,
+        shape=CutCornerShape(9.dp),color=entryColor,
         border=if(selected && !compact) BorderStroke(1.dp,Primary.copy(alpha=.45f)) else null) {
         if(compact) {
             Column(Modifier.heightIn(min=64.dp).padding(vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)) {
@@ -220,7 +226,11 @@ private fun AppNavGraph(
     NavHost(
         navController = navController,
         startDestination = Routes.DASHBOARD,
-        modifier = modifier
+        modifier = modifier,
+        enterTransition = { fadeIn(tween(LanGhostMotion.standardMs)) },
+        exitTransition = { fadeOut(tween(LanGhostMotion.quickMs)) },
+        popEnterTransition = { fadeIn(tween(LanGhostMotion.standardMs)) },
+        popExitTransition = { fadeOut(tween(LanGhostMotion.quickMs)) }
     ) {
         composable(Routes.DASHBOARD) {
             DashboardScreen(

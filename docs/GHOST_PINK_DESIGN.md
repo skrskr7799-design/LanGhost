@@ -28,3 +28,5 @@ LG-08.7A: bundled Manrope and JetBrains Mono variable fonts from google/fonts, o
 LG-08.7B: interactive logical topology with bounded pan/zoom, ring layout, selected node preview, reset, up to 96 clients and full inventory list. SSID masking and stale-data wording improved. Gesture behavior and physical layout require device validation.
 
 LG-08.7C: adaptive expanded sidebar (192/224 dp), dashboard wide workspace with four observed metrics, network facts, radar and diagnostic shortcuts. Link rate explicitly not internet throughput. No fabricated latency or traffic. Physical tablet validation pending.
+
+LG-08.7D: native Android 12+ branded splash using existing foreground artwork and graphite background; older Android uses matching window background. Navigation selection colors animate using shared motion tokens; route transitions use short fades. No artificial startup delay or changes to LockGate. Runtime animation and splash appearance require device validation.
