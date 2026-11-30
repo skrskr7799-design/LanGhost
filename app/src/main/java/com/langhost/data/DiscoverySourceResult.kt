@@ -11,6 +11,6 @@ import com.langhost.data.model.ProtocolEvidence
 internal data class DiscoverySourceResult<T>(
     val value: T,
     val status: DiscoverySourceStatus,
-    /** Sanitized metadata keyed by the IPv4 endpoint that advertised it. */
+    /** Sanitized metadata keyed by the IP endpoint that advertised it. */
     val protocolEvidenceByIp: Map<String, List<ProtocolEvidence>> = emptyMap()
 )

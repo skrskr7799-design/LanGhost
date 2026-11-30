@@ -202,6 +202,8 @@ fun DashboardScreen(
                 )
             }
 
+            Ipv6NetworkPanel(network, state.scanCoverage.ipv6, appSettings.maskNetworkIdentifiers)
+
             if (isWideLayout) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -656,6 +658,49 @@ private fun ShortcutTile(
                     color = TextTertiary,
                     maxLines = 1
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Ipv6NetworkPanel(
+    network: com.langhost.data.model.NetworkInfo,
+    observations: com.langhost.data.model.Ipv6DiscoverySummary,
+    mask: Boolean
+) {
+    ContentPanel {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("СЕТЕВОЙ ИНТЕРФЕЙС / IPv6", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+            val transport = when (network.transport) {
+                com.langhost.data.model.NetworkTransport.WIFI -> "Wi-Fi"
+                com.langhost.data.model.NetworkTransport.ETHERNET -> "Ethernet"
+                com.langhost.data.model.NetworkTransport.VPN -> "VPN"
+                com.langhost.data.model.NetworkTransport.CELLULAR -> "Мобильная сеть"
+                com.langhost.data.model.NetworkTransport.OTHER -> "Другой"
+                com.langhost.data.model.NetworkTransport.UNKNOWN -> "Не определён"
+            }
+            Text("$transport · ${network.interfaceName.ifBlank { "Интерфейс не определён" }}", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+            if (!network.hasIpv6) {
+                Text("IPv6-адреса не обнаружены на текущем интерфейсе.", style = MaterialTheme.typography.bodySmall, color = TextTertiary)
+            } else {
+                network.ipv6Addresses.take(6).forEach {
+                    Text("Адрес: ${PrivacyFormatter.ip(it.address, mask)}/${it.prefixLength}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                }
+                network.ipv6Gateways.take(3).forEach {
+                    Text("Шлюз: ${PrivacyFormatter.ip(it, mask)}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                }
+                network.ipv6DnsServers.take(3).forEach {
+                    Text("DNS: ${PrivacyFormatter.ip(it, mask)}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                }
+                HorizontalDivider(color = Border.copy(alpha = 0.55f))
+                Text("IPv6: ${observations.advertisedEndpoints.size} адресов из DNS-SD", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                Text(discoverySourceStatusLabel(observations.status), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                observations.advertisedEndpoints.take(12).forEach {
+                    Text(PrivacyFormatter.ip(it.address, mask), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                }
+                if (observations.advertisedEndpoints.size > 12) Text("Показаны первые 12 адресов", style = MaterialTheme.typography.bodySmall, color = TextTertiary)
+                Text("Наблюдения адресов, не количество устройств. Перебор IPv6 не выполняется; результаты не объединяются с IPv4 автоматически.", style = MaterialTheme.typography.bodySmall, color = TextTertiary)
             }
         }
     }

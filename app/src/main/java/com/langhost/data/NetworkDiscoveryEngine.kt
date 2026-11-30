@@ -31,12 +31,16 @@ internal class NetworkDiscoveryEngine(
         refreshArpEntries: suspend () -> Map<String, String> = { emptyMap() },
         discoverNsdServiceIps: suspend () -> DiscoverySourceResult<Set<String>> = { DiscoverySourceResult(emptySet(), DiscoverySourceStatus.NOT_RUN) },
         discoverSsdpServiceIps: suspend () -> DiscoverySourceResult<Set<String>> = { DiscoverySourceResult(emptySet(), DiscoverySourceStatus.NOT_RUN) },
-        discoverHostReachabilityIps: suspend (List<String>) -> DiscoverySourceResult<Set<String>> = { DiscoverySourceResult(emptySet(), DiscoverySourceStatus.NOT_RUN) }
+        discoverHostReachabilityIps: suspend (List<String>) -> DiscoverySourceResult<Set<String>> = { DiscoverySourceResult(emptySet(), DiscoverySourceStatus.NOT_RUN) },
+        ipv6Prefixes: List<com.langhost.data.model.Ipv6Prefix> = emptyList(),
+        ipv6Gateways: List<String> = emptyList(),
+        interfaceName: String = ""
     ): NetworkDiscoverySnapshot {
         require(maxTargets >= 0) { "maxTargets must not be negative" }
         require(maxConcurrency > 0) { "maxConcurrency must be positive" }
 
         val subnet = runCatching {
+            require(localIp != "0.0.0.0" && netmask != "0.0.0.0")
             Ipv4Subnet.fromAddressAndNetmask(localIp, netmask)
         }.getOrNull()
 
@@ -48,7 +52,7 @@ internal class NetworkDiscoveryEngine(
         val candidates = subnet?.let { prioritizedCandidates(it, localIp, gateway, scopedArpEntries.keys, maxTargets) }.orEmpty()
         return coroutineScope {
         // Protocol listeners start immediately, while bounded TCP probing is in progress.
-        val nsdJob = async { optionalSource(subnet != null, discoverNsdServiceIps) }
+        val nsdJob = async { optionalSource(subnet != null || ipv6Prefixes.isNotEmpty(), discoverNsdServiceIps) }
         val ssdpJob = async { optionalSource(subnet != null, discoverSsdpServiceIps) }
         val tcp = HostDiscovery.discoverDetailed(
             candidates = candidates,
@@ -106,6 +110,7 @@ internal class NetworkDiscoveryEngine(
             it != "0.0.0.0" && it != "—" && it.isNotBlank()
         }).toCollection(LinkedHashSet())
 
+        val ipv6 = collectIpv6Observations(ipv6Prefixes, ipv6Gateways, interfaceName, supplemental.nsd)
         val coverage = ScanCoverage(
             subnetCidr = subnet?.let { "${it.networkAddressString()}/${it.prefixLength}" }.orEmpty(),
             checkedAddresses = tcp.checkedAddresses,
@@ -122,6 +127,7 @@ internal class NetworkDiscoveryEngine(
             ssdpResponsiveHosts = scopedSsdpServiceIps.size,
             reachabilityResponsiveHosts = scopedReachabilityIps.size,
             dnsSdStatus = supplemental.nsd.status,
+            ipv6 = ipv6,
             ssdpStatus = supplemental.ssdp.status,
             reachabilityStatus = supplemental.reachability.status,
             tcpStatus = when {

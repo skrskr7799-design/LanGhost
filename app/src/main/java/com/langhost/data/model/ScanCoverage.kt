@@ -30,7 +30,8 @@ data class ScanCoverage(
     val tcpCheckedAddresses: Int = 0,
     val unavailableAddresses: Int = 0,
     /** Host-level attempts including retries, not individual sockets. */
-    val hostProbeAttempts: Int = 0
+    val hostProbeAttempts: Int = 0,
+    val ipv6: Ipv6DiscoverySummary = Ipv6DiscoverySummary()
 ) {
     val coveragePercent: Int
         get() = if (totalUsableAddresses <= 0L) 0 else

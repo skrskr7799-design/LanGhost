@@ -202,7 +202,11 @@ class NetworkRepository(context: Context) {
             if (connectivityManager.activeNetwork != activeNetwork) return
             val previousScope = networkScope(_networkInfo.value)
             val nextScope = networkScope(next)
-            if (previousScope != nextScope || publishedActiveNetwork != activeNetwork) {
+            val previous = _networkInfo.value
+            if (previousScope != nextScope || publishedActiveNetwork != activeNetwork ||
+                previous.interfaceName != next.interfaceName || previous.transport != next.transport ||
+                previous.ipv6Addresses.toSet() != next.ipv6Addresses.toSet() ||
+                previous.ipv6Gateways.toSet() != next.ipv6Gateways.toSet()) {
                 routeGeneration++
                 // Do not carry device, port, or nearby-AP evidence across logical networks.
                 // Device customizations live in DataStore; the in-memory cache is scoped and bounded
@@ -273,7 +277,7 @@ class NetworkRepository(context: Context) {
         try {
             refreshNetworkInfo()
             val networkInfo = _networkInfo.value
-            if (!networkInfo.isConnected || networkInfo.ipAddress == "—" || networkInfo.ipAddress == "0.0.0.0") {
+            if (!networkInfo.isConnected || (!networkInfo.hasIpv4 && !networkInfo.hasIpv6)) {
                 return@withContext null
             }
 
@@ -291,7 +295,8 @@ class NetworkRepository(context: Context) {
             // Keep ARP parsing and interface selection in the Android repository;
             // discovery orchestration itself is platform-independent and independently tested.
             val arpReadable = AtomicBoolean(false)
-            val initialArp = readArpTable(networkInfo.interfaceName).also { snapshot ->
+            val initialArp = (if (networkInfo.hasIpv4) readArpTable(networkInfo.interfaceName)
+                else ArpTableReadResult(emptyMap(), false)).also { snapshot ->
                 if (snapshot.available) arpReadable.set(true)
             }
             val discovery = discoveryEngine.discover(
@@ -304,7 +309,8 @@ class NetworkRepository(context: Context) {
                 maxTargets = MAX_DISCOVERY_TARGETS,
                 maxConcurrency = MAX_CONCURRENT_HOST_PROBES,
                 refreshArpEntries = {
-                    readArpTable(networkInfo.interfaceName).also { snapshot ->
+                    (if (networkInfo.hasIpv4) readArpTable(networkInfo.interfaceName)
+                        else ArpTableReadResult(emptyMap(), false)).also { snapshot ->
                         if (snapshot.available) arpReadable.set(true)
                     }.entries
                 },
@@ -319,7 +325,10 @@ class NetworkRepository(context: Context) {
                         timeoutMs = 250,
                         beforeWindow = { ensureCurrentNetworkScope(networkScope) }
                     )
-                }
+                },
+                ipv6Prefixes = networkInfo.ipv6Addresses,
+                ipv6Gateways = networkInfo.ipv6Gateways,
+                interfaceName = networkInfo.interfaceName
             )
             val arpDevices = discovery.arpAddresses
             val allIps = discovery.ips
@@ -327,7 +336,8 @@ class NetworkRepository(context: Context) {
             val completedCoverage = discovery.coverage.copy(
                 scannedAt = now,
                 arpAvailable = arpReadable.get(),
-                arpStatus = arpSourceStatus(arpReadable.get(), discovery.arpAddresses)
+                arpStatus = if (networkInfo.hasIpv4) arpSourceStatus(arpReadable.get(), discovery.arpAddresses)
+                    else com.langhost.data.model.DiscoverySourceStatus.NOT_RUN
             )
             val onlineDevices = HostDiscovery.mapBounded(
                 items = allIps.toList(),

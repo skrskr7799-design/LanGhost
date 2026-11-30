@@ -17,6 +17,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.net.Inet6Address
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.util.concurrent.Executor
@@ -259,11 +260,12 @@ internal class AndroidNsdDiscovery(context: Context) {
     private fun resolvedAddresses(
         hosts: Collection<InetAddress>
     ): Set<String> {
-        return hosts.filterIsInstance<Inet4Address>().mapNotNull { host ->
+        return hosts.mapNotNull { host ->
             if (
                 !host.isAnyLocalAddress &&
                 !host.isLoopbackAddress &&
-                !host.isLinkLocalAddress &&
+                (host is Inet4Address && !host.isLinkLocalAddress ||
+                    host is Inet6Address && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) &&
                 !host.isMulticastAddress
             ) {
                 host.hostAddress

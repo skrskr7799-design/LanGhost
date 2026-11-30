@@ -9,12 +9,12 @@ import com.langhost.data.model.Device
 object PrivacyFormatter {
     fun ip(value: String, enabled: Boolean): String {
         if (!enabled || value.isBlank() || value == "—") return value
-        return if (value.contains('.')) {
+        return if (value.contains(':')) {
+            // Full IPv6 mask avoids leaking embedded IPv4 or interface scope identifiers.
+            "••••:••••"
+        } else if (value.contains('.')) {
             val parts = value.split('.')
             if (parts.size == 4) "${parts[0]}.${parts[1]}.••.••" else "••••"
-        } else if (value.contains(':')) {
-            val parts = value.split(':')
-            if (parts.size >= 3) parts.take(2).joinToString(":") + ":••••:••••" else "••••"
         } else "••••"
     }
 
