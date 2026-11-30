@@ -59,6 +59,7 @@ class NetworkRepository(context: Context) {
         }
     )
     private val networkStateLock = Any()
+    private val networkRefreshLock = Any()
     @Volatile private var publishedActiveNetwork: Network? = null
     private var routeGeneration = 0L
     private val _diagnosticRouteRevision = MutableStateFlow(0L)
@@ -147,8 +148,10 @@ class NetworkRepository(context: Context) {
     }
 
     fun refreshNetworkInfo() {
-        val snapshot = networkMonitor.readSnapshot()
-        publishNetworkInfo(snapshot.info, snapshot.activeNetwork)
+        synchronized(networkRefreshLock) {
+            val snapshot = networkMonitor.readSnapshot()
+            publishNetworkInfo(snapshot.info, snapshot.activeNetwork)
+        }
     }
 
     private fun networkScope(info: NetworkInfo): String? {
@@ -224,7 +227,9 @@ class NetworkRepository(context: Context) {
             if (previousScope != nextScope || publishedActiveNetwork != activeNetwork ||
                 previous.interfaceName != next.interfaceName || previous.transport != next.transport ||
                 previous.ipv6Addresses.toSet() != next.ipv6Addresses.toSet() ||
-                previous.ipv6Gateways.toSet() != next.ipv6Gateways.toSet()) {
+                previous.ipv6Gateways.toSet() != next.ipv6Gateways.toSet() ||
+                previous.dns1 != next.dns1 || previous.dns2 != next.dns2 ||
+                previous.ipv6DnsServers != next.ipv6DnsServers) {
                 routeGeneration++
                 _diagnosticRouteRevision.value = routeGeneration
                 // Do not carry device, port, or nearby-AP evidence across logical networks.
@@ -253,6 +258,7 @@ class NetworkRepository(context: Context) {
      * where a callback is queued but an old scan publishes against the old snapshot.
      */
     private suspend inline fun commitIfCurrentNetwork(expectedScope: String, action: () -> Unit): Boolean {
+        currentCoroutineContext().ensureActive()
         val route = currentCoroutineContext()[ScanRoute]
         return synchronized(networkStateLock) {
             val activeNetwork = connectivityManager.activeNetwork
@@ -547,13 +553,14 @@ class NetworkRepository(context: Context) {
 
     suspend fun readDeviceHistory(device: Device): com.langhost.data.model.DeviceHistory = withContext(Dispatchers.IO) {
         val scope = trustedHistoryScope(_networkInfo.value)
+        val revision = diagnosticRouteRevision.value
         val identity = archivedIdentity(device)
         if (scope == null || scope != device.networkScope || identity == null)
             return@withContext com.langhost.data.model.DeviceHistory()
         val result = try { historyStore.readDevice(scope, identity, System.currentTimeMillis()) }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { com.langhost.data.model.DeviceHistory(com.langhost.data.model.HistoryStatus.UNAVAILABLE) }
-        if (trustedHistoryScope(_networkInfo.value) == scope) result else com.langhost.data.model.DeviceHistory()
+        if (revision == diagnosticRouteRevision.value && trustedHistoryScope(_networkInfo.value) == scope) result else com.langhost.data.model.DeviceHistory()
     }
 
     suspend fun changeNetworkBaseline(expectedScope: String, expectedScanTime: Long, remove: Boolean):
