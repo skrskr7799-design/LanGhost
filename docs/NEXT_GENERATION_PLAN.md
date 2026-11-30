@@ -120,3 +120,6 @@ LG-01.2: capture route generation for inventory, manual ports and security TCP s
 
 ## LG-06.1 — evidence-first security findings (CI pending)
 - Replace security screen score dial with severity counts, keep legacy score API for compatibility. Explicit evidence and limits for TCP findings; no internet exposure or vulnerability claims. Stale audit counts suppressed, exact SSID comparison and valid BSSID requirement, privacy formatting of finding details. Generic ConnectException no longer implies closed port; regression test. Baseline integration and service drift follow. No APK or main merge.
+
+## LG-06.2 — scoped Network Drift panel
+- Security screen reads current baseline comparison with route revision, freshness and archive failure guards. New confirmed MAC token outside baseline merits review; address change and non-reconfirmation are informational. DNS-SD archive now uses fresh discovery evidence instead of enrichment cache; historical rows may contain cached tokens. Per-source address filtering. Four policy tests. Trust acknowledgements and TCP drift remain open.

@@ -461,7 +461,9 @@ class NetworkRepository(context: Context) {
                 return@withContext null
             }
             // Archive only the actual fresh observations, never the retained inventory cache.
-            val archive = historyBatch(networkInfo, completedCoverage, onlineDevices, now, startedAt, System.currentTimeMillis())
+            val archive = historyBatch(networkInfo, completedCoverage, onlineDevices.map { device ->
+                device.copy(protocolEvidence = discovery.protocolEvidenceByIp[device.ip].orEmpty())
+            }, now, startedAt, System.currentTimeMillis())
             if (archive != null) {
                 currentCoroutineContext().ensureActive()
                 try {
@@ -496,10 +498,11 @@ class NetworkRepository(context: Context) {
     suspend fun readNetworkHistory(): com.langhost.data.model.NetworkHistory = withContext(Dispatchers.IO) {
         val scope = trustedHistoryScope(_networkInfo.value)
             ?: return@withContext com.langhost.data.model.NetworkHistory()
+        val revision = diagnosticRouteRevision.value
         val result = try { historyStore.read(scope, System.currentTimeMillis()) }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { com.langhost.data.model.NetworkHistory(com.langhost.data.model.HistoryStatus.UNAVAILABLE) }
-        if (trustedHistoryScope(_networkInfo.value) == scope)
+        if (revision == diagnosticRouteRevision.value && trustedHistoryScope(_networkInfo.value) == scope)
             result.copy(lastWriteFailed = historyWriteFailureScope == scope)
         else com.langhost.data.model.NetworkHistory()
     }

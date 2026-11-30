@@ -152,8 +152,8 @@ internal class NetworkDiscoveryEngine(
             ssdpServiceIps = scopedSsdpServiceIps,
             hostReachabilityIps = scopedReachabilityIps,
             coverage = coverage,
-            protocolEvidenceByIp = (supplemental.nsd.protocolEvidenceByIp.entries +
-                supplemental.ssdp.protocolEvidenceByIp.entries)
+            protocolEvidenceByIp = (supplemental.nsd.protocolEvidenceByIp.filterKeys { it in scopedNsdServiceIps }.entries +
+                supplemental.ssdp.protocolEvidenceByIp.filterKeys { it in scopedSsdpServiceIps }.entries)
                 .groupBy({ it.key }, { it.value })
                 .filterKeys { it in scopedNsdServiceIps || it in scopedSsdpServiceIps }
                 .mapValues { (_, evidenceLists) ->

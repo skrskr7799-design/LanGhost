@@ -83,6 +83,12 @@ fun SecurityScreen(onBack: () -> Unit) {
     val serviceScanTime by repo.securityPortsScanTime.collectAsState()
     val isSecurityScanning by repo.isSecurityScanning.collectAsState()
     val isDeviceScanning by repo.isScanning.collectAsState()
+    val historyRevision by repo.historyRevision.collectAsState()
+    val routeRevision by repo.diagnosticRouteRevision.collectAsState()
+    var history by remember(routeRevision, historyRevision) { mutableStateOf(com.langhost.data.model.NetworkHistory()) }
+    LaunchedEffect(routeRevision, historyRevision, isDeviceScanning) {
+        if (!isDeviceScanning) history = repo.readNetworkHistory()
+    }
 
     val currentNetworkScope = remember(network) {
         if (network.isConnected) {
@@ -190,6 +196,10 @@ fun SecurityScreen(onBack: () -> Unit) {
                             )
                         }
                     }
+                }
+
+                item {
+                    NetworkDriftPanel(history, evidenceNow, isDeviceScanning, appSettings.maskNetworkIdentifiers)
                 }
 
                 item {
