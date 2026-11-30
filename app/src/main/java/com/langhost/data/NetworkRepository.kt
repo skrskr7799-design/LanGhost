@@ -14,6 +14,8 @@ import com.langhost.data.model.DiscoverySourceStatus
 import com.langhost.data.model.WifiNetwork
 import com.langhost.data.network.NetworkIdentity
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import com.langhost.data.model.ScanStage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -75,6 +77,10 @@ class NetworkRepository(context: Context) {
 
     private val devicesCache = ConcurrentHashMap<String, Device>()
     private val scanMutex = Mutex()
+    private val scanSession = ScanSessionController()
+    val scanProgress = scanSession.progress
+
+    fun cancelInventoryScan(): Boolean = scanSession.cancel()
     private val probeEngine = NetworkProbeEngine(
         scanTimeoutMs = { appSettings.getOnce().scanTimeoutMs },
         ensureCurrentNetworkScope = { expectedScope -> ensureCurrentNetworkScope(expectedScope) },
@@ -146,9 +152,9 @@ class NetworkRepository(context: Context) {
 
     private fun currentNetworkScope(): String? = networkScope(_networkInfo.value)
 
-    private fun captureScanRoute(): ScanRoute {
+    private suspend fun captureScanRoute(): ScanRoute = withContext(Dispatchers.IO) {
         refreshNetworkInfo()
-        return synchronized(networkStateLock) {
+        synchronized(networkStateLock) {
             ScanRoute(publishedActiveNetwork, routeGeneration)
         }
     }
@@ -270,10 +276,13 @@ class NetworkRepository(context: Context) {
 
     suspend fun scanDevices(): DiscoveryScanResult? = withContext(Dispatchers.IO + captureScanRoute()) {
         if (!scanMutex.tryLock()) return@withContext null
+        val owner = currentCoroutineContext()[Job] ?: error("Missing scan job")
+        if (!scanSession.begin(owner)) {
+            scanMutex.unlock()
+            return@withContext null
+        }
         _isScanning.value = true
-        _scanCoverage.value = ScanCoverage()
-        _securityPortsScanCompleted.value = false
-        _securityPortsScanTime.value = 0L
+        var terminal = ScanStage.UNAVAILABLE
         try {
             refreshNetworkInfo()
             val networkInfo = _networkInfo.value
@@ -328,7 +337,8 @@ class NetworkRepository(context: Context) {
                 },
                 ipv6Prefixes = networkInfo.ipv6Addresses,
                 ipv6Gateways = networkInfo.ipv6Gateways,
-                interfaceName = networkInfo.interfaceName
+                interfaceName = networkInfo.interfaceName,
+                onProgress = { stage, done, total -> scanSession.update(owner, stage, done, total) }
             )
             val arpDevices = discovery.arpAddresses
             val allIps = discovery.ips
@@ -339,14 +349,15 @@ class NetworkRepository(context: Context) {
                 arpStatus = if (networkInfo.hasIpv4) arpSourceStatus(arpReadable.get(), discovery.arpAddresses)
                     else com.langhost.data.model.DiscoverySourceStatus.NOT_RUN
             )
+            val cachedByIp = devicesCache.values.filter { it.networkScope == networkScope }.associateBy { it.ip }
+            scanSession.update(owner, ScanStage.ENRICHING, 0, allIps.size)
             val onlineDevices = HostDiscovery.mapBounded(
                 items = allIps.toList(),
                 maxConcurrency = DEVICE_ENRICHMENT_CONCURRENCY,
-                beforeBatch = { ensureCurrentNetworkScope(networkScope) }
+                beforeBatch = { ensureCurrentNetworkScope(networkScope) },
+                onCompleted = { done, total -> scanSession.update(owner, ScanStage.ENRICHING, done, total) }
             ) { ip ->
-                val existingByIp = devicesCache.values.firstOrNull {
-                    it.ip == ip && it.networkScope == networkScope
-                }
+                val existingByIp = cachedByIp[ip]
                 // Never infer a current MAC from an old DHCP address.
                 val mac = arpDevices[ip].orEmpty()
                 deviceEnrichmentEngine.enrich(
@@ -384,8 +395,12 @@ class NetworkRepository(context: Context) {
             // existing user customizations using a snapshot taken before a user edit.
             val confirmed = onlineDevices.filter { it.lastConfirmedOnline == now }
             val knownDevices = confirmed.filter { canPersistDeviceIdentity(it) && !it.isLocalDevice && !it.isGateway }
-            devicePreferences.saveKnownIds(knownDevices.map { it.stableId }, onlineDevices)
+            if (!scanSession.update(owner, ScanStage.FINALIZING)) {
+                currentCoroutineContext().ensureActive()
+                throw CancellationException("Scan stopped before publication")
+            }
             refreshNetworkInfo()
+            currentCoroutineContext().ensureActive()
             var published = emptyList<Device>()
             val committed = commitIfCurrentNetwork(networkScope) {
                 val currentById = _devices.value.associateBy { it.stableId }
@@ -396,6 +411,8 @@ class NetworkRepository(context: Context) {
                         isFavorite = current.isFavorite, isWatched = current.isWatched
                     ) else snapshot
                 }
+                _securityPortsScanCompleted.value = false
+                _securityPortsScanTime.value = 0L
                 _lastDiff.value = ScanDiff.updateAndDiff(published, networkScope)
                 _devices.value = published
                 _lastScanTime.value = now
@@ -403,12 +420,27 @@ class NetworkRepository(context: Context) {
                 devicesCache.clear()
                 published.forEach { devicesCache[it.stableId] = it }
             }
-            if (!committed) return@withContext null
+            if (!committed) {
+                terminal = ScanStage.NETWORK_CHANGED
+                return@withContext null
+            }
+            // Persist only a published observation batch, not an abandoned scan.
+            devicePreferences.saveKnownIds(knownDevices.map { it.stableId }, onlineDevices)
+            terminal = ScanStage.COMPLETED
             DiscoveryScanResult(
                 devices = published,
                 newConfirmedDevices = newConfirmedDevices(networkScope, bssid, knownBefore, knownDevices)
             )
+        } catch (cancelled: CancellationException) {
+            val route = currentCoroutineContext()[ScanRoute]
+            terminal = if (route != null && synchronized(networkStateLock) { !routeMatchesLocked(route) })
+                ScanStage.NETWORK_CHANGED else ScanStage.CANCELLED
+            throw cancelled
+        } catch (error: Exception) {
+            terminal = ScanStage.FAILED
+            throw error
         } finally {
+            scanSession.finish(owner, terminal)
             _isScanning.value = false
             scanMutex.unlock()
         }
@@ -520,6 +552,8 @@ class NetworkRepository(context: Context) {
      * Returns null when the device became stale or the network changed during the scan.
      */
     suspend fun scanDevicePorts(device: Device): List<Int>? = withContext(Dispatchers.IO + captureScanRoute()) {
+        if (!scanMutex.tryLock()) return@withContext null
+        try {
         refreshNetworkInfo()
         val expectedScope = currentNetworkScope() ?: return@withContext null
         if (device.networkScope != expectedScope) return@withContext null
@@ -533,6 +567,9 @@ class NetworkRepository(context: Context) {
         val updated = updateDevicePorts(currentDevice, ports)
             ?: return@withContext null
         ports
+        } finally {
+            scanMutex.unlock()
+        }
     }
 
     private suspend fun updateDevicePorts(

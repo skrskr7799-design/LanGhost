@@ -107,6 +107,7 @@ fun DashboardScreen(
     viewModel: DashboardViewModel = viewModel()
 ) {
     val state by viewModel.uiState.collectAsState()
+    val scanProgress by viewModel.scanProgress.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
     val appSettings by androidx.compose.runtime.remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsState(initial = AppSettingsData())
     val network = state.networkInfo
@@ -252,6 +253,8 @@ fun DashboardScreen(
                     ) {
                         ScanControl(
                             isScanning = state.isScanning,
+                            progress = scanProgress,
+                            onCancel = { viewModel.cancelScan() },
                             hasScanned = state.lastScanTime > 0L,
                             permissionGranted = permissionState.allPermissionsGranted,
                             onScan = {
@@ -283,6 +286,8 @@ fun DashboardScreen(
                 )
                 ScanControl(
                     isScanning = state.isScanning,
+                            progress = scanProgress,
+                            onCancel = { viewModel.cancelScan() },
                     hasScanned = state.lastScanTime > 0L,
                     permissionGranted = permissionState.allPermissionsGranted,
                     onScan = {
@@ -452,13 +457,16 @@ private fun NetworkFact(label: String, value: String, modifier: Modifier = Modif
 @Composable
 private fun ScanControl(
     isScanning: Boolean,
+    progress: com.langhost.data.model.ScanProgress,
+    onCancel: () -> Unit,
     hasScanned: Boolean,
     permissionGranted: Boolean,
     onScan: () -> Unit
 ) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Button(
         onClick = onScan,
-        enabled = !isScanning,
+        enabled = !isScanning && !progress.running,
         modifier = Modifier.fillMaxWidth().height(58.dp),
         shape = RoundedCornerShape(18.dp),
         colors = ButtonDefaults.buttonColors(
@@ -491,6 +499,8 @@ private fun ScanControl(
                 fontWeight = FontWeight.SemiBold
             )
         }
+    }
+    com.langhost.ui.components.InventoryScanProgress(progress, onCancel)
     }
 }
 

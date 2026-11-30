@@ -175,7 +175,7 @@ internal class NetworkProbeEngine(
     private companion object {
         val DISCOVERY_PORTS = intArrayOf(80, 443, 22, 445, 8080, 53)
         const val PORT_SCAN_CONCURRENCY = 16
-        const val DISCOVERY_PORT_CONCURRENCY = 192
+        const val DISCOVERY_PORT_CONCURRENCY = 64
         const val MAX_DISCOVERY_CONNECT_TIMEOUT_MS = 400L
     }
 }

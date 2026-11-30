@@ -22,6 +22,7 @@ internal object HostDiscovery {
         items: List<T>,
         maxConcurrency: Int,
         beforeBatch: suspend () -> Unit = {},
+        onCompleted: (completed: Int, total: Int) -> Unit = { _, _ -> },
         transform: suspend (T) -> R
     ): List<R> {
         require(maxConcurrency > 0) { "maxConcurrency must be positive" }
@@ -33,6 +34,7 @@ internal object HostDiscovery {
             var nextIndex = 0
             var active = 0
             var scheduled = 0
+            var finished = 0
 
             suspend fun scheduleNext() {
                 if (nextIndex >= items.size) return
@@ -57,6 +59,7 @@ internal object HostDiscovery {
                     val (index, outcome) = completed.receive()
                     results[index] = outcome.getOrThrow()
                     active--
+                    onCompleted(++finished, items.size)
                     if (nextIndex < items.size) scheduleNext()
                 }
             } finally {
@@ -85,6 +88,7 @@ internal object HostDiscovery {
         maxConcurrency: Int,
         timeoutMs: Int,
         beforeBatch: suspend () -> Unit = {},
+        onProgress: (retry: Boolean, completed: Int, total: Int) -> Unit = { _, _, _ -> },
         probe: suspend (ip: String, budgetMs: Int) -> HostProbeOutcome
     ): HostDiscoveryResult {
         require(maxConcurrency > 0)
@@ -93,8 +97,9 @@ internal object HostDiscovery {
         val outcomes = linkedMapOf<String, HostProbeOutcome>()
         val localIncluded = localIp in uniqueCandidates
         var attempts = 0
-        suspend fun runPass(targets: List<String>, passBudget: Int) {
-            val pass = mapBounded(targets, maxConcurrency, beforeBatch) { ip ->
+        suspend fun runPass(targets: List<String>, passBudget: Int, retry: Boolean) {
+            onProgress(retry, 0, targets.size)
+            val pass = mapBounded(targets, maxConcurrency, beforeBatch, { done, total -> onProgress(retry, done, total) }) { ip ->
                 currentCoroutineContext().ensureActive()
                 val outcome = if (ip == localIp) HostProbeOutcome.LOCAL else try {
                     probe(ip, passBudget)
@@ -115,9 +120,9 @@ internal object HostDiscovery {
                 }
             }
         }
-        runPass(uniqueCandidates, budget)
+        runPass(uniqueCandidates, budget, false)
         val retry = uniqueCandidates.filter { it != localIp && outcomes[it] != HostProbeOutcome.RESPONDED }
-        if (retry.isNotEmpty()) runPass(retry, budget.coerceAtMost(500))
+        if (retry.isNotEmpty()) runPass(retry, budget.coerceAtMost(500), true)
         return HostDiscoveryResult(outcomes, attempts, localIncluded)
     }
 }

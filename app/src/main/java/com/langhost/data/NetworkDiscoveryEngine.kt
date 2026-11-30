@@ -34,7 +34,8 @@ internal class NetworkDiscoveryEngine(
         discoverHostReachabilityIps: suspend (List<String>) -> DiscoverySourceResult<Set<String>> = { DiscoverySourceResult(emptySet(), DiscoverySourceStatus.NOT_RUN) },
         ipv6Prefixes: List<com.langhost.data.model.Ipv6Prefix> = emptyList(),
         ipv6Gateways: List<String> = emptyList(),
-        interfaceName: String = ""
+        interfaceName: String = "",
+        onProgress: (com.langhost.data.model.ScanStage, Int, Int) -> Unit = { _, _, _ -> }
     ): NetworkDiscoverySnapshot {
         require(maxTargets >= 0) { "maxTargets must not be negative" }
         require(maxConcurrency > 0) { "maxConcurrency must be positive" }
@@ -60,6 +61,8 @@ internal class NetworkDiscoveryEngine(
             maxConcurrency = maxConcurrency,
             timeoutMs = timeoutMs,
             beforeBatch = { ensureCurrentNetworkScope(networkScope) },
+            onProgress = { retry, done, total -> onProgress(
+                if (retry) com.langhost.data.model.ScanStage.TCP_RETRY else com.langhost.data.model.ScanStage.TCP_FIRST_PASS, done, total) },
             probe = detailedProbe ?: { ip, budget ->
                 if (probeHost(ip, budget)) HostProbeOutcome.RESPONDED else HostProbeOutcome.NO_RESPONSE
             }
@@ -70,6 +73,7 @@ internal class NetworkDiscoveryEngine(
         // expose none of the probed TCP services are not silently omitted from inventory.
         // Scope checks on both sides prevent evidence from a previous network being committed.
         ensureCurrentNetworkScope(networkScope)
+        onProgress(com.langhost.data.model.ScanStage.SUPPLEMENTAL, 0, 0)
         val supplemental = coroutineScope {
             val arpRefresh = async { refreshArpEntries() }
             val reachabilityDiscovery = async {

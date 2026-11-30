@@ -53,6 +53,7 @@ fun DevicesScreen(
     viewModel: DashboardViewModel = viewModel()
 ) {
     val state by viewModel.uiState.collectAsState()
+    val scanProgress by viewModel.scanProgress.collectAsState()
     val devices = state.devices
     val context = LocalContext.current
     val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsState(initial = AppSettingsData())
@@ -132,8 +133,11 @@ fun DevicesScreen(
                             }
                         }
                     }
-                    IconButton(onClick = { viewModel.startScan() }, enabled = !state.isScanning) {
-                        if (state.isScanning) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Primary)
+                    IconButton(onClick = {
+                        if (scanProgress.canCancel) viewModel.cancelScan() else viewModel.startScan()
+                    }, enabled = scanProgress.canCancel || (!state.isScanning && !scanProgress.running)) {
+                        if (scanProgress.canCancel) Icon(Icons.Default.Close, contentDescription = "Отменить сканирование", tint = Primary)
+                        else if (state.isScanning || scanProgress.running) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Primary)
                         else Icon(Icons.Default.Radar, contentDescription = "Сканировать сеть", tint = Primary)
                     }
                 },

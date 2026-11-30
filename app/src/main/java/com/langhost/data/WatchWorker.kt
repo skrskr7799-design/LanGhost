@@ -9,6 +9,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
 
@@ -35,7 +36,9 @@ class WatchWorker(
 
             Result.success()
         } catch (cancelled: CancellationException) {
-            throw cancelled
+            // Cancellation from the worker framework must still propagate.
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            return Result.success()
         } catch (_: Exception) {
             AppLog.warning(AppLog.Component.WATCH_WORKER, AppLog.Event.BACKGROUND_SCAN_RETRY)
             Result.retry()

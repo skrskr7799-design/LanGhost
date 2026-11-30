@@ -240,4 +240,14 @@ class HostDiscoveryTest {
             assertTrue(e !is kotlinx.coroutines.TimeoutCancellationException)
         }
     }
+
+    @Test fun progressCountsCompletedTasksInEachPass() = runBlocking {
+        val events = mutableListOf<Triple<Boolean, Int, Int>>()
+        HostDiscovery.discoverDetailed(listOf("local", "a", "b"), "local", 2, 150,
+            onProgress = { retry, done, total -> events.add(Triple(retry, done, total)) }) { ip, _ ->
+            if (ip == "a") HostProbeOutcome.RESPONDED else HostProbeOutcome.NO_RESPONSE
+        }
+        assertEquals(listOf(Triple(false, 0, 3), Triple(false, 1, 3), Triple(false, 2, 3),
+            Triple(false, 3, 3), Triple(true, 0, 1), Triple(true, 1, 1)), events)
+    }
 }

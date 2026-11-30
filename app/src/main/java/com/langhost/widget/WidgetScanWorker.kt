@@ -7,6 +7,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.langhost.data.NetworkRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 
 /**
  * Performs widget-triggered discovery as persistent work instead of holding a
@@ -31,7 +32,8 @@ class WidgetScanWorker(
             }
             Result.success()
         } catch (cancelled: CancellationException) {
-            throw cancelled
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            return Result.success()
         } catch (_: Exception) {
             com.langhost.data.AppLog.warning(
                 com.langhost.data.AppLog.Component.WIDGET_WORKER,
