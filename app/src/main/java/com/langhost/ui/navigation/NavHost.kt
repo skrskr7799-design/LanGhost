@@ -139,9 +139,11 @@ fun LanGhostNavHost(windowSizeClass: WindowSizeClass? = null) {
     }
 
     if (expanded) {
-        Row(Modifier.fillMaxSize().background(Background)) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(Background)) {
+        val sidebarWidth = if (maxWidth >= 1040.dp) 224.dp else 192.dp
+        Row(Modifier.fillMaxSize()) {
             Surface(
-                modifier = Modifier.width(224.dp).fillMaxHeight().statusBarsPadding().navigationBarsPadding().padding(12.dp),
+                modifier = Modifier.width(sidebarWidth).fillMaxHeight().statusBarsPadding().navigationBarsPadding().padding(12.dp),
                 shape = CutCornerShape(14.dp), color = Surface,
                 border = BorderStroke(1.dp,Border)
             ) {
@@ -153,7 +155,7 @@ fun LanGhostNavHost(windowSizeClass: WindowSizeClass? = null) {
                                 Text("Lan",color=TextPrimary,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge)
                                 Text("Ghost",color=Primary,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge)
                             }
-                            Text("NETWORK INTELLIGENCE",color=TextSecondary,style=MaterialTheme.typography.labelSmall)
+                            Text("NETWORK INTELLIGENCE",color=TextSecondary,style=MaterialTheme.typography.labelSmall,maxLines=2)
                         }
                     }
                     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(5.dp)) {
@@ -166,6 +168,7 @@ fun LanGhostNavHost(windowSizeClass: WindowSizeClass? = null) {
                 }
             }
             AppNavGraph(navController,Modifier.weight(1f))
+        }
         }
     } else {
         Scaffold(containerColor=Background,bottomBar={

@@ -52,7 +52,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -170,7 +169,7 @@ fun DashboardScreen(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentAlignment = Alignment.TopCenter
         ) {
-            val isWideLayout = maxWidth >= 620.dp
+            val isWideLayout = maxWidth >= 680.dp
             Column(
                 modifier = Modifier
                     .widthIn(max = 1120.dp)
@@ -182,7 +181,7 @@ fun DashboardScreen(
                             radius = 920f
                         )
                     )
-                    .padding(horizontal = if (isWideLayout) 32.dp else LanGhostSpacing.md, vertical = LanGhostSpacing.lg),
+                    .padding(horizontal = if (isWideLayout) 20.dp else LanGhostSpacing.md, vertical = LanGhostSpacing.lg),
                 verticalArrangement = Arrangement.spacedBy(LanGhostSpacing.md)
             ) {
             if(isWideLayout) PageHeading(title="Обзор сети",subtitle="Состояние, устройства и ключевые показатели",eyebrow="LIVE OVERVIEW")
@@ -229,18 +228,36 @@ fun DashboardScreen(
                 }
             }
             val metrics: @Composable () -> Unit = {
-                DashboardMetrics(state.devices.size,if(state.lastScanTime==0L) null else state.devices.count { it.isOnline },network.signalDbm)
+                if (!isWideLayout) DashboardMetrics(if(network.isConnected) state.devices.size else 0,if(!network.isConnected || state.lastScanTime==0L) null else state.devices.count { it.isOnline },if(network.isConnected) network.signalDbm else 0)
                 ShortcutTile("Безопасность сети","Открыть результаты проверок",Icons.Default.Shield,onNavigateToSecurity,Modifier.fillMaxWidth())
                 ShortcutTile("Диагностика","Проверить качество соединения",Icons.Default.Build,onNavigateToUtilities,Modifier.fillMaxWidth())
             }
             if(isWideLayout) {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                    MetricTile(label="Обнаружено",value=if(network.isConnected && state.lastScanTime>0L) state.devices.size.toString() else "—",detail="Инвентарь",accent=Primary,modifier=Modifier.weight(1f))
+                    MetricTile(label="Подтверждено",value=if(network.isConnected && state.lastScanTime>0L) state.devices.count { it.isOnline }.toString() else "—",detail="Недавние наблюдения",accent=Success,modifier=Modifier.weight(1f))
+                    MetricTile(label="Сигнал",value=if(network.isConnected && network.signalDbm in -100..-20) "${network.signalDbm}" else "—",detail="dBm · Wi-Fi",accent=AccentCyan,modifier=Modifier.weight(1f))
+                    MetricTile(label="Скорость линка",value=if(network.isConnected && network.transport.name=="WIFI" && network.linkSpeedMbps>0) "${network.linkSpeedMbps}" else "—",detail="Мбит/с · не интернет",accent=TextPrimary,modifier=Modifier.weight(1f))
+                }
                 Row(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.Top) {
                     Column(Modifier.weight(1.2f)) { hero() }
-                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(12.dp)) { metrics() }
+                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                        ContentPanel {
+                            Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                                Text("ТЕКУЩЕЕ ПОДКЛЮЧЕНИЕ",style=MaterialTheme.typography.labelMedium,color=Primary)
+                                NetworkFact("ТРАНСПОРТ",if(network.isConnected) network.transport.name else "—")
+                                NetworkFact("ШЛЮЗ",if(network.isConnected) PrivacyFormatter.ip(network.gateway,appSettings.maskNetworkIdentifiers) else "—")
+                                NetworkFact("ДИАПАЗОН",if(network.isConnected) network.frequencyBand else "—")
+                                NetworkFact("КАНАЛ",if(network.isConnected && network.channel>0) network.channel.toString() else "—")
+                            }
+                        }
+                        metrics()
+                        ShortcutTile("Wi-Fi окружение","Соседние точки доступа",Icons.Default.WifiFind,onNavigateToNearbyWifi,Modifier.fillMaxWidth())
+                    }
                 }
             } else { hero(); metrics() }
             WorkspaceShortcuts(onNavigateToDevices,onNavigateToTopology,onNavigateToSecurity,onNavigateToTools)
-                        if (state.scanCoverage.scannedAt > 0L) {
+                        if (network.isConnected && state.scanCoverage.scannedAt > 0L) {
                             CoveragePanel(
                                 checked = state.scanCoverage.checkedAddresses,
                                  planned = state.scanCoverage.plannedAddresses,
@@ -249,7 +266,7 @@ fun DashboardScreen(
                                  attempts = state.scanCoverage.hostProbeAttempts,
                                 total = state.scanCoverage.totalUsableAddresses,
                                 percent = state.scanCoverage.coveragePercent,
-                                subnet = state.scanCoverage.subnetCidr,
+                                subnet = if(appSettings.maskNetworkIdentifiers) "" else state.scanCoverage.subnetCidr,
                                 truncated = state.scanCoverage.truncated,
                                 arpStatus = state.scanCoverage.arpStatus,
                                 tcpStatus = state.scanCoverage.tcpStatus,
