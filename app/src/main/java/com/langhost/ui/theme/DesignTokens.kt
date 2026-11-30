@@ -1,6 +1,7 @@
 package com.langhost.ui.theme
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.ui.unit.dp
 
 object LanGhostSpacing {
@@ -16,9 +17,9 @@ object LanGhostSpacing {
 
 object LanGhostShapes {
     val control = RoundedCornerShape(12.dp)
-    val card = RoundedCornerShape(20.dp)
-    val panel = RoundedCornerShape(24.dp)
-    val hero = RoundedCornerShape(28.dp)
+    val card = CutCornerShape(10.dp)
+    val panel = CutCornerShape(12.dp)
+    val hero = CutCornerShape(16.dp)
 }
 
 object LanGhostMotion {
