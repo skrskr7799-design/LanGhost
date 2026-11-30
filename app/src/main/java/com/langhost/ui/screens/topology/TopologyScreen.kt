@@ -4,6 +4,15 @@ import android.graphics.Paint as AndroidPaint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -98,13 +107,16 @@ fun TopologyScreen(
     val context = LocalContext.current
     val repository = remember { NetworkRepository.getInstance(context) }
     val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsState(initial = AppSettingsData())
-    val devices by repository.devices.collectAsState()
+    val inventory by repository.devices.collectAsState()
     val network by repository.networkInfo.collectAsState()
     val isScanning by repository.isScanning.collectAsState()
     val coverage by repository.scanCoverage.collectAsState()
     val lastScanTime by repository.lastScanTime.collectAsState()
     val scope = rememberCoroutineScope()
 
+    val devices = if (network.isConnected) inventory else emptyList()
+    var clock by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while(true) { delay(15000); clock = System.currentTimeMillis() } }
     val gateway = devices.firstOrNull { it.isGateway }
     val discoveredDevices = devices.filterNot { it.isGateway }
         .sortedWith(compareByDescending<Device> { it.isOnline }.thenBy { it.displayName.lowercase() })
@@ -117,7 +129,7 @@ fun TopologyScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text("Топология", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                         Text(
-                            network.ssid.takeIf { it.isNotBlank() && it != "—" } ?: "СЕТЕВОЕ ОКРУЖЕНИЕ",
+                            if (appSettings.maskNetworkIdentifiers) "СЕТЕВОЕ ОКРУЖЕНИЕ" else network.ssid.takeIf { it.isNotBlank() && it != "—" } ?: "СЕТЕВОЕ ОКРУЖЕНИЕ",
                             style = MaterialTheme.typography.labelSmall,
                             color = Primary,
                             maxLines = 1,
@@ -145,7 +157,7 @@ fun TopologyScreen(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentAlignment = Alignment.TopCenter
         ) {
-        val isWideLayout = maxWidth >= 840.dp
+        val isWideLayout = maxWidth >= 680.dp
         LazyColumn(
             modifier = Modifier.widthIn(max = 1120.dp).fillMaxWidth(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
@@ -168,7 +180,7 @@ fun TopologyScreen(
                     )
                     TopologyMetric(
                         value = devices.count { it.isOnline }.toString(),
-                        label = "Онлайн",
+                        label = "Подтверждено",
                         accent = Success,
                         modifier = Modifier.weight(1f)
                     )
@@ -227,7 +239,7 @@ fun TopologyScreen(
                         tone = DataNoticeTone.Info
                     )
                 }
-            } else if (System.currentTimeMillis() < lastScanTime || System.currentTimeMillis() - lastScanTime > 5 * 60 * 1000L) {
+            } else if (clock < lastScanTime || clock - lastScanTime > 5 * 60 * 1000L) {
                 item {
                     DataQualityNotice(
                         title = "Данные топологии устарели",
@@ -293,7 +305,7 @@ fun TopologyScreen(
                     ) {
                         TopologyGraph(
                             gateway = gateway,
-                            devices = discoveredDevices.take(24),
+                            devices = discoveredDevices.take(96),
                             maskIdentifiers = appSettings.maskNetworkIdentifiers,
                             onDeviceClick = onDeviceClick,
                             modifier = Modifier.weight(1.15f)
@@ -327,10 +339,10 @@ fun TopologyScreen(
                         }
                     }
                 }
-                if (discoveredDevices.size > 24) {
+                if (discoveredDevices.size > 96) {
                     item {
                         Text(
-                            "На схеме показаны первые 24 устройства; список справа содержит все обнаруженные узлы.",
+                            "На схеме показаны первые 96 устройств; список справа содержит все обнаруженные узлы.",
                             style = MaterialTheme.typography.labelSmall,
                             color = TextSecondary
                         )
@@ -340,15 +352,15 @@ fun TopologyScreen(
                 item {
                     TopologyGraph(
                         gateway = gateway,
-                        devices = discoveredDevices.take(24),
+                        devices = discoveredDevices.take(96),
                             maskIdentifiers = appSettings.maskNetworkIdentifiers,
                         onDeviceClick = onDeviceClick
                     )
                 }
-                if (discoveredDevices.size > 24) {
+                if (discoveredDevices.size > 96) {
                     item {
                         Text(
-                            "На схеме показаны первые 24 устройства. Полный список доступен в режиме «Список».",
+                            "На схеме показаны первые 96 устройств. Полный список доступен в режиме «Список».",
                             style = MaterialTheme.typography.labelSmall,
                             color = TextSecondary
                         )
@@ -398,117 +410,112 @@ private fun TopologyGraph(
     onDeviceClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val nodes = remember(gateway, devices) { listOfNotNull(gateway) + devices }
+    val nodes = remember(gateway, devices) { (listOfNotNull(gateway) + devices).distinctBy { it.stableId } }
+    val keys = nodes.map { it.stableId }
+    var zoom by remember(keys) { mutableStateOf(1f) }
+    var pan by remember(keys) { mutableStateOf(Offset.Zero) }
+    var selectedId by remember(keys) { mutableStateOf<String?>(null) }
+    val selected = nodes.firstOrNull { it.stableId == selectedId }
 
     ContentPanel(modifier = modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Text("Логическая карта", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                Text("${nodes.size} узлов", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+            Text("ЛОГИЧЕСКАЯ КАРТА · ${nodes.size}", style = MaterialTheme.typography.labelMedium, color = Primary)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { zoom = (zoom / 1.25f).coerceIn(0.5f, 4f) }) { Text("−") }
+                Text("${(zoom * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
+                TextButton(onClick = { zoom = (zoom * 1.25f).coerceIn(0.5f, 4f) }) { Text("+") }
+                TextButton(onClick = { zoom = 1f; pan = Offset.Zero }) { Text("Сброс") }
             }
             Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(330.dp)
-                    .pointerInput(nodes) {
+                modifier = Modifier.fillMaxWidth().height(380.dp).clipToBounds()
+                    .pointerInput(keys) {
+                        detectTransformGestures { centroid, delta, scale, _ ->
+                            val next = (zoom * scale).coerceIn(0.5f, 4f)
+                            val center = Offset(size.width / 2f, size.height / 2f)
+                            val moved = centroid - center - (centroid - center - pan) * (next / zoom) + delta
+                            val bound = 1800.dp.toPx()
+                            pan = Offset(moved.x.coerceIn(-bound, bound), moved.y.coerceIn(-bound, bound))
+                            zoom = next
+                        }
+                    }
+                    .pointerInput(keys) {
                         detectTapGestures { tap ->
-                            val positions = topologyPositions(nodes, size)
-                            val nearest = positions.minByOrNull { (_, position) -> (position - tap).getDistance() }
-                            if (nearest != null && (nearest.value - tap).getDistance() <= 48f) {
-                                nodes.firstOrNull { it.stableId == nearest.key }?.let { onDeviceClick(it.ip) }
-                            }
+                            val center = Offset(size.width / 2f, size.height / 2f)
+                            val positions = topologyPositions(nodes, 104.dp.toPx())
+                            val nearest = positions.minByOrNull { (_, point) -> (center + pan + point * zoom - tap).getDistance() }
+                            selectedId = nearest?.takeIf { (center + pan + it.value * zoom - tap).getDistance() <= 24.dp.toPx() * zoom.coerceAtLeast(0.75f) }?.key
                         }
                     }
             ) {
-                var gridX = 0f
-                val gridStep = 34.dp.toPx()
-                while (gridX < size.width) {
-                    drawLine(GridLine.copy(alpha = 0.55f), Offset(gridX, 0f), Offset(gridX, size.height), strokeWidth = 1.dp.toPx())
-                    gridX += gridStep
-                }
-                var gridY = 0f
-                while (gridY < size.height) {
-                    drawLine(GridLine.copy(alpha = 0.55f), Offset(0f, gridY), Offset(size.width, gridY), strokeWidth = 1.dp.toPx())
-                    gridY += gridStep
-                }
-                val positions = topologyPositions(nodes, IntSize(size.width.toInt(), size.height.toInt()))
-                val gatewayPosition = gateway?.let { positions[it.stableId] }
-
-                if (gatewayPosition != null) {
-                    devices.forEach { device ->
-                        val destination = positions[device.stableId] ?: return@forEach
-                        drawLine(
-                            color = Primary.copy(alpha = 0.42f),
-                            start = gatewayPosition,
-                            end = destination,
-                            strokeWidth = 1.6f,
-                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(7f, 7f))
-                        )
+                clipRect {
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val step = 24.dp.toPx()
+                    var x = 0f
+                    while (x < size.width) {
+                        var y = 0f
+                        while (y < size.height) {
+                            drawCircle(GridLine, 1.dp.toPx(), Offset(x,y))
+                            y += step
+                        }
+                        x += step
                     }
-                }
-
-                nodes.forEach { device ->
-                    val position = positions[device.stableId] ?: return@forEach
-                    val isGateway = device.isGateway
-                    val nodeColor = when {
-                        isGateway -> Primary
-                        device.isOnline -> Success
-                        else -> TextTertiary
+                    val positions = topologyPositions(nodes, 104.dp.toPx()).mapValues { center + pan + it.value * zoom }
+                    val root = gateway?.let { positions[it.stableId] }
+                    if (root != null) {
+                        nodes.filterNot { it.isGateway }.forEach { device ->
+                            positions[device.stableId]?.let { point ->
+                                drawLine(Primary.copy(alpha = 0.28f), root, point, strokeWidth = 1.dp.toPx(),
+                                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 5.dp.toPx())))
+                            }
+                        }
                     }
-                    drawCircle(nodeColor.copy(alpha = 0.14f), radius = if (isGateway) 35f else 27f, center = position)
-                    drawCircle(nodeColor, radius = if (isGateway) 17f else 12f, center = position)
-                    drawCircle(Color.White.copy(alpha = 0.72f), radius = if (isGateway) 17f else 12f, center = position, style = Stroke(width = 1.5f))
-
                     val paint = AndroidPaint().apply {
                         isAntiAlias = true
                         color = android.graphics.Color.rgb(225, 233, 245)
-                        textSize = 11.dp.toPx()
+                        textSize = 11.dp.toPx() * zoom.coerceIn(0.7f, 1.5f)
                         textAlign = AndroidPaint.Align.CENTER
-                        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
                     }
-                    val label = if (isGateway) "Шлюз" else PrivacyFormatter.deviceName(device, maskIdentifiers).take(15)
-                    drawContext.canvas.nativeCanvas.drawText(
-                        label,
-                        position.x,
-                        position.y + if (isGateway) 48f else 39f,
-                        paint
-                    )
+                    nodes.forEach { device ->
+                        val point = positions[device.stableId] ?: return@forEach
+                        val accent = if (device.isGateway || device.stableId == selectedId) Primary else if (device.isOnline) Success else TextTertiary
+                        val radius = 20.dp.toPx() * zoom
+                        drawCircle(SurfaceElevated, radius, point)
+                        drawCircle(accent, radius, point, style = Stroke(1.5.dp.toPx()))
+                        drawCircle(accent, 4.dp.toPx() * zoom, point)
+                        if (zoom >= 0.85f) {
+                            val label = if (device.isGateway) "Шлюз" else PrivacyFormatter.deviceName(device, maskIdentifiers).take(12)
+                            drawContext.canvas.nativeCanvas.drawText(label, point.x, point.y + radius + 14.dp.toPx(), paint)
+                        }
+                    }
                 }
             }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                LegendDot(Primary, "Шлюз")
-                LegendDot(Success, "Онлайн")
-                LegendDot(TextTertiary, "Оффлайн")
+            Text("Перемещайте карту одним пальцем, масштабируйте двумя. Нажмите на узел для просмотра.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            selected?.let { device ->
+                TopologyDeviceRow(device, device.isGateway, maskIdentifiers) { onDeviceClick(device.ip) }
+                TextButton(onClick = { onDeviceClick(device.ip) }) { Text("Открыть профиль устройства") }
             }
-            Text(
-                if (gateway == null) {
-                    "Шлюз не обнаружен. Узлы показаны без предположений о связях между ними."
-                } else {
-                    "Пунктир обозначает логическую группировку через шлюз, а не подтверждённый физический кабель или Wi-Fi-линк."
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = TextTertiary
-            )
+            Text("Розовый — шлюз или выбор; зелёный — недавнее подтверждение; серый — нет недавнего подтверждения.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            Text(if (gateway == null) "Шлюз не обнаружен. Связи не предполагаются." else "Пунктир — логическая группировка, не физические соединения.", style = MaterialTheme.typography.bodySmall, color = TextTertiary)
         }
     }
 }
 
-private fun topologyPositions(nodes: List<Device>, canvasSize: IntSize): Map<String, Offset> {
-    if (nodes.isEmpty()) return emptyMap()
+internal fun topologyPositions(nodes: List<Device>, spacing: Float): Map<String, Offset> {
     val gateway = nodes.firstOrNull { it.isGateway }
     val clients = nodes.filterNot { it.isGateway }
-    val center = Offset(canvasSize.width / 2f, canvasSize.height / 2f)
-    val radius = min(canvasSize.width, canvasSize.height) * 0.34f
     return buildMap {
-        gateway?.let { put(it.stableId, center) }
-        clients.forEachIndexed { index, device ->
-            val angle = (2.0 * PI * index / clients.size.coerceAtLeast(1)) - PI / 2.0
-            val point = Offset(
-                center.x + radius * cos(angle).toFloat(),
-                center.y + radius * sin(angle).toFloat()
-            )
-            put(device.stableId, point)
+        gateway?.let { put(it.stableId, Offset.Zero) }
+        var index = 0
+        var ring = 1
+        while (index < clients.size) {
+            val capacity = ring * 6
+            val count = minOf(capacity, clients.size - index)
+            repeat(count) { slot ->
+                val angle = 2.0 * PI * slot / count - PI / 2.0
+                val radius = spacing * ring
+                put(clients[index++].stableId, Offset(radius * cos(angle).toFloat(), radius * sin(angle).toFloat()))
+            }
+            ring++
         }
     }
 }
@@ -547,7 +554,7 @@ private fun TopologyDeviceRow(device: Device, isGateway: Boolean, maskIdentifier
                 )
             }
             StatusBadge(
-                if (isGateway) "Шлюз" else if (device.isOnline) "Онлайн" else "Оффлайн",
+                if (isGateway) "Шлюз" else if (device.isOnline) "Подтверждено" else "Не подтверждено",
                 when {
                     isGateway -> StatusTone.Info
                     device.isOnline -> StatusTone.Success
