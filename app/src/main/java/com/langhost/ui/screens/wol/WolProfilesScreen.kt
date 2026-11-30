@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -82,7 +83,7 @@ fun WolProfilesScreen(onBack: () -> Unit) {
         containerColor = Background
     ) { padding ->
         BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(padding)) {
-            val wide = maxWidth >= 840.dp
+            val wide = maxWidth >= 680.dp
             if (wide) {
                 Row(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp),
@@ -97,7 +98,7 @@ fun WolProfilesScreen(onBack: () -> Unit) {
                         Spacer(Modifier.height(22.dp))
                         ContentPanel {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Icon(Icons.Default.Router, null, tint = AccentCyan, modifier = Modifier.size(26.dp))
+                                Icon(Icons.Default.Router, null, tint = Primary, modifier = Modifier.size(26.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("MAGIC PACKET", style = MaterialTheme.typography.labelSmall, color = TextTertiary)
                                     Text("UDP · порт 9", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
@@ -107,7 +108,7 @@ fun WolProfilesScreen(onBack: () -> Unit) {
                         }
                         Spacer(Modifier.height(20.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("СОХРАНЁННЫЕ УСТРОЙСТВА", style = MaterialTheme.typography.labelSmall, color = AccentCyan)
+                            Text("СОХРАНЁННЫЕ УСТРОЙСТВА", style = MaterialTheme.typography.labelSmall, color = Primary)
                             Spacer(Modifier.weight(1f))
                             Text("${profiles.size}", style = MaterialTheme.typography.labelMedium, color = TextTertiary)
                         }
@@ -179,7 +180,7 @@ fun WolProfilesScreen(onBack: () -> Unit) {
                     item {
                         ContentPanel {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Icon(Icons.Default.Router, null, tint = AccentCyan, modifier = Modifier.size(25.dp))
+                                Icon(Icons.Default.Router, null, tint = Primary, modifier = Modifier.size(25.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("MAGIC PACKET", style = MaterialTheme.typography.labelSmall, color = TextTertiary)
                                     Text("UDP · порт 9", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
@@ -190,7 +191,7 @@ fun WolProfilesScreen(onBack: () -> Unit) {
                     }
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("СОХРАНЁННЫЕ УСТРОЙСТВА", style = MaterialTheme.typography.labelSmall, color = AccentCyan)
+                            Text("СОХРАНЁННЫЕ УСТРОЙСТВА", style = MaterialTheme.typography.labelSmall, color = Primary)
                             Spacer(Modifier.weight(1f))
                             Text("${profiles.size}", style = MaterialTheme.typography.labelMedium, color = TextTertiary)
                         }
@@ -226,9 +227,9 @@ fun WolProfilesScreen(onBack: () -> Unit) {
                 title = { Text("Новое устройство") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Имя устройства") }, singleLine = true)
-                        OutlinedTextField(value = mac, onValueChange = { mac = it }, label = { Text("MAC-адрес") }, singleLine = true)
-                        OutlinedTextField(value = broadcast, onValueChange = { broadcast = it }, label = { Text("Broadcast IP") }, singleLine = true)
+                        OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Имя устройства") }, singleLine = true, shape=CutCornerShape(10.dp))
+                        OutlinedTextField(value = mac, onValueChange = { mac = it }, label = { Text("MAC-адрес") }, singleLine = true, shape=CutCornerShape(10.dp))
+                        OutlinedTextField(value = broadcast, onValueChange = { broadcast = it }, label = { Text("Broadcast IP") }, singleLine = true, shape=CutCornerShape(10.dp))
                         Text("Устройство должно поддерживать Wake-on-LAN, а функция — быть включена в BIOS/UEFI и сетевом адаптере.", style = MaterialTheme.typography.bodySmall, color = TextTertiary)
                     }
                 },
@@ -272,7 +273,7 @@ private fun WolProfileRow(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = if (selected) Primary.copy(alpha = 0.12f) else Surface),
-        shape = RoundedCornerShape(16.dp),
+        shape = CutCornerShape(10.dp),
         border = BorderStroke(1.dp, if (selected) Primary.copy(alpha = 0.55f) else Border.copy(alpha = 0.72f))
     ) {
         Row(
@@ -309,7 +310,7 @@ private fun WolDetailPanel(
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("DEVICE / POWER", style = MaterialTheme.typography.labelSmall, color = AccentCyan)
+                Text("DEVICE / POWER", style = MaterialTheme.typography.labelSmall, color = Primary)
                 Spacer(Modifier.weight(1f))
                 StatusBadge("READY TO SEND", StatusTone.Info)
             }

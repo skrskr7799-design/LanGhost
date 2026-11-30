@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -29,6 +30,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.Job
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,29 +73,38 @@ fun UtilitiesScreen(onBack: () -> Unit) {
     var activeOperation by remember { mutableStateOf("") }
     var failed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val route by repository.diagnosticRouteRevision.collectAsState()
+    var job by remember { mutableStateOf<Job?>(null) }
+    LaunchedEffect(route,appSettings.maskNetworkIdentifiers) { job?.cancel(); job=null; result=""; loading=false; failed=false }
 
     fun execute(operation: String) {
         if (loading || host.isBlank()) return
-        scope.launch {
-            loading = true
-            activeOperation = operation
-            result = ""
-            failed = false
+        val capturedRoute=route
+        val target=host.trim()
+        val mask=appSettings.maskNetworkIdentifiers
+        loading = true
+        activeOperation = operation
+        result = ""
+        failed = false
+        job = scope.launch {
             try {
-                val target = host.trim()
-                val mask = appSettings.maskNetworkIdentifiers
-                result = repository.withDiagnosticNetwork { network ->
+                val response = repository.withDiagnosticNetwork { network ->
                     if (operation == "PING") runPing(target, mask, network)
                     else runDns(target, mask, network)
                 }
-                failed = result.startsWith("Не удалось") || result.startsWith("Нет TCP-подключения") || result.startsWith("Время ожидания")
+                if(repository.diagnosticRouteRevision.value == capturedRoute) {
+                    result=response
+                    failed = !response.startsWith(if(operation=="PING") "TCP-подключение" else "DNS:")
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                result = "Операция завершилась ошибкой. Проверьте адрес и повторите запрос."
-                failed = true
+                if(repository.diagnosticRouteRevision.value == capturedRoute) {
+                    result = "Операция завершилась ошибкой. Проверьте адрес и повторите запрос."
+                    failed = true
+                }
             } finally {
-                loading = false
+                if(repository.diagnosticRouteRevision.value == capturedRoute) loading = false
             }
         }
     }
@@ -111,14 +124,14 @@ fun UtilitiesScreen(onBack: () -> Unit) {
         containerColor = Background
     ) { padding ->
         BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(padding)) {
-            val wide = maxWidth >= 840.dp
+            val wide = maxWidth >= 680.dp
             Column(
                 modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                     .padding(horizontal = if (wide) 28.dp else 18.dp, vertical = 22.dp),
                 verticalArrangement = Arrangement.spacedBy(22.dp)
             ) {
                 PageHeading(
-                    title = "Ping и DNS",
+                    title = "TCP и DNS",
                     subtitle = "Проверьте доступность узла и узнайте, какие адреса возвращает DNS",
                     eyebrow = "NETWORK DIAGNOSTICS"
                 )
@@ -126,11 +139,11 @@ fun UtilitiesScreen(onBack: () -> Unit) {
                 if (wide) {
                     Row(horizontalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.fillMaxWidth()) {
                         ProbePanel(host, { host = it }, loading, { execute("PING") }, { execute("DNS") }, Modifier.weight(0.95f))
-                        ResultPanel(result, loading, activeOperation, failed, Modifier.weight(1.05f))
+                        ResultPanel(result, loading, activeOperation, failed, { job?.cancel() }, Modifier.weight(1.05f))
                     }
                 } else {
                     ProbePanel(host, { host = it }, loading, { execute("PING") }, { execute("DNS") })
-                    ResultPanel(result, loading, activeOperation, failed)
+                    ResultPanel(result, loading, activeOperation, failed, { job?.cancel() })
                 }
                 Text(
                     "TCP-проверка портов 80/443, не ICMP. DNS и TCP используют текущий маршрут Android, включая VPN.",
@@ -154,7 +167,7 @@ private fun ProbePanel(
 ) {
     ContentPanel(modifier = modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            StatusBadge("LOCAL PROBE", StatusTone.Info)
+            Text("TARGET / NETWORK PROBE",color=Primary,style=MaterialTheme.typography.labelSmall)
             Text("Целевой узел", style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
             Text("Введите IP-адрес или доменное имя. Запрос выполняется только после выбора операции.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             OutlinedTextField(
@@ -165,7 +178,7 @@ private fun ProbePanel(
                 singleLine = true,
                 enabled = !loading,
                 modifier = Modifier.fillMaxWidth(),
-                shape = LanGhostShapes.control,
+                shape = CutCornerShape(10.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = Primary,
                     unfocusedBorderColor = Border,
@@ -178,17 +191,17 @@ private fun ProbePanel(
                     onClick = onPing,
                     enabled = host.isNotBlank() && !loading,
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(13.dp),
+                    shape = CutCornerShape(8.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Primary)
                 ) {
                     Icon(Icons.Default.NetworkPing, contentDescription = null)
-                    Text("  Ping", maxLines = 1)
+                    Text("  TCP", maxLines = 1)
                 }
                 Button(
                     onClick = onDns,
                     enabled = host.isNotBlank() && !loading,
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(13.dp),
+                    shape = CutCornerShape(8.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = SurfaceElevated, contentColor = TextPrimary)
                 ) {
                     Icon(Icons.Default.Dns, contentDescription = null)
@@ -205,6 +218,7 @@ private fun ResultPanel(
     loading: Boolean,
     activeOperation: String,
     failed: Boolean,
+    onCancel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     ContentPanel(modifier = modifier) {
@@ -215,14 +229,15 @@ private fun ResultPanel(
                     StatusBadge(if (activeOperation == "PING") "PING IN PROGRESS" else "DNS LOOKUP", StatusTone.Info)
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Primary)
                     Text("Ожидаем ответ узла…", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                    TextButton(onClick=onCancel) { Text("Отменить") }
                 }
                 result.isBlank() -> {
                     StatusBadge("AWAITING INPUT", StatusTone.Neutral)
-                    Text("Здесь появится результат. Выберите Ping или DNS после ввода адреса.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                    Text("Здесь появится результат. Выберите TCP или DNS после ввода адреса.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                 }
                 else -> {
                     StatusBadge(if (failed) "CHECK NEEDS ATTENTION" else "RESPONSE RECEIVED", if (failed) StatusTone.Warning else StatusTone.Success)
-                    Text(result, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                    Text(result, style = TechnicalTypography, color = TextPrimary)
                 }
             }
         }

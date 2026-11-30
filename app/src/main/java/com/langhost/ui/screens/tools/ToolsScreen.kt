@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -87,7 +88,7 @@ fun ToolsScreen(
         BoxWithConstraints(
             modifier = Modifier.fillMaxSize().padding(padding)
         ) {
-            val wide = maxWidth >= 840.dp
+            val wide = maxWidth >= 680.dp
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -151,7 +152,7 @@ private fun DiagnosticsFeature(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(26.dp),
+        shape = CutCornerShape(16.dp),
         color = PanelSurface,
         border = BorderStroke(1.dp, Border.copy(alpha = 0.8f))
     ) {
@@ -166,10 +167,10 @@ private fun DiagnosticsFeature(
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                Surface(color = AccentCyan.copy(alpha = 0.12f), shape = RoundedCornerShape(12.dp)) {
-                    Icon(Icons.Default.Build, contentDescription = null, tint = AccentCyan, modifier = Modifier.padding(10.dp).size(22.dp))
+                Surface(color = Primary.copy(alpha = 0.12f), shape = CutCornerShape(8.dp)) {
+                    Icon(Icons.Default.Build, contentDescription = null, tint = Primary, modifier = Modifier.padding(10.dp).size(22.dp))
                 }
-                Text("01 / CORE DIAGNOSTICS", style = MaterialTheme.typography.labelSmall, color = AccentCyan, fontWeight = FontWeight.SemiBold)
+                Text("01 / CORE DIAGNOSTICS", style = MaterialTheme.typography.labelSmall, color = Primary, fontWeight = FontWeight.SemiBold)
             }
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("Проверить сеть", style = MaterialTheme.typography.headlineMedium, color = TextPrimary, fontWeight = FontWeight.SemiBold)
@@ -183,13 +184,13 @@ private fun DiagnosticsFeature(
                 Button(
                     onClick = onUtilities,
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(13.dp),
+                    shape = CutCornerShape(8.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Primary)
                 ) { Text("Диагностика", maxLines = 1) }
                 Button(
                     onClick = onPublicIp,
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(13.dp),
+                    shape = CutCornerShape(8.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = SurfaceElevated, contentColor = TextPrimary)
                 ) { Text("Внешняя сеть", maxLines = 1) }
             }
@@ -208,7 +209,7 @@ private fun ToolAction(
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(17.dp),
+        shape = CutCornerShape(10.dp),
         colors = CardDefaults.cardColors(containerColor = PanelSurface),
         border = BorderStroke(1.dp, Border.copy(alpha = 0.72f))
     ) {
@@ -217,8 +218,8 @@ private fun ToolAction(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Surface(color = SurfaceHighlight.copy(alpha = 0.58f), shape = RoundedCornerShape(12.dp)) {
-                Icon(icon, contentDescription = null, tint = AccentCyan, modifier = Modifier.padding(10.dp).size(21.dp))
+            Surface(color = SurfaceHighlight.copy(alpha = 0.58f), shape = CutCornerShape(8.dp)) {
+                Icon(icon, contentDescription = null, tint = Primary, modifier = Modifier.padding(10.dp).size(21.dp))
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.SemiBold)

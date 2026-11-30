@@ -18,3 +18,5 @@ LG-08.5B: frequency-proportional rectangular occupied-band visualization using t
 LG-08.5C: branded Network Doctor panel, explicit stage timeline (stage progression is not a successful check), focus hypothesis card, individual findings and archive cards, saved external opt-in, synchronous launch guard and route-scoped error handling. No new probes. Physical validation pending.
 
 LG-08.6A: security findings moved ahead of historical drift, branded posture and severity tiles, neutral empty state, chamfered action/finding/drift cards, masked SSID/subnet and device-related evidence, stale diff suppression, adaptive width. No new audit probes. Physical rendering pending.
+
+LG-08.6B: operations hub, TCP/DNS and WoL chamfered controls, adaptive width, technical result typography, cancellation and route/privacy invalidation of utility results, positive result classification. Existing probes only; no traceroute added. Physical validation pending.
