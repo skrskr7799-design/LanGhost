@@ -44,6 +44,9 @@ import com.langhost.data.AppSettings
 import com.langhost.data.AppSettingsData
 import com.langhost.data.PrivacyFormatter
 import com.langhost.data.PublicIpLookup
+import com.langhost.data.NetworkRepository
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.Job
 import com.langhost.data.PublicNetworkInfo
 import com.langhost.ui.components.ContentPanel
 import com.langhost.ui.components.DataNoticeTone
@@ -66,24 +69,48 @@ fun PublicIpScreen(onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var requested by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val repository = remember(context) { NetworkRepository.getInstance(context) }
+    val route by repository.diagnosticRouteRevision.collectAsStateWithLifecycle()
+    var requestRoute by remember { mutableStateOf<Long?>(null) }
+    var job by remember { mutableStateOf<Job?>(null) }
+    var generation by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    LaunchedEffect(route) {
+        if (requestRoute != null && requestRoute != route) {
+            generation++
+            job?.cancel()
+            job = null
+            info = PublicNetworkInfo()
+            loading = false
+            error = "Подключение изменилось. Выполните новый запрос."
+        }
+    }
+    val routeChanged = requestRoute != null && requestRoute != route
+    val displayedInfo = if (routeChanged) PublicNetworkInfo() else info
+    val displayedError = if (routeChanged) "Подключение изменилось. Выполните новый запрос." else error
 
     fun refresh() {
         if (loading) return
+        val capturedRoute = repository.diagnosticRouteRevision.value
+        requestRoute = capturedRoute
+        val attempt = ++generation
         loading = true
         requested = true
         error = null
         info = PublicNetworkInfo()
-        scope.launch {
+        job = scope.launch {
             try {
                 val result = PublicIpLookup.fetch()
+                if (generation != attempt || repository.diagnosticRouteRevision.value != capturedRoute) return@launch
                 if (result.ip.isBlank()) error = "Сервис не вернул публичный IP. Проверьте подключение и повторите запрос."
                 info = result
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                error = "Не удалось получить данные внешней сети. Попробуйте ещё раз."
+                if (generation == attempt && repository.diagnosticRouteRevision.value == capturedRoute) {
+                    error = "Не удалось получить данные внешней сети. Попробуйте ещё раз."
+                }
             } finally {
-                loading = false
+                if (generation == attempt) loading = false
             }
         }
     }
@@ -123,11 +150,11 @@ fun PublicIpScreen(onBack: () -> Unit) {
                 if (wide) {
                     Row(horizontalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.fillMaxWidth()) {
                         RequestPanel(loading, requested, ::refresh, Modifier.weight(0.9f))
-                        NetworkResultPanel(info, requested, loading, error, appSettings.maskNetworkIdentifiers, Modifier.weight(1.1f))
+                        NetworkResultPanel(displayedInfo, requested, loading && !routeChanged, displayedError, appSettings.maskNetworkIdentifiers, Modifier.weight(1.1f))
                     }
                 } else {
                     RequestPanel(loading, requested, ::refresh)
-                    NetworkResultPanel(info, requested, loading, error, appSettings.maskNetworkIdentifiers)
+                    NetworkResultPanel(displayedInfo, requested, loading && !routeChanged, displayedError, appSettings.maskNetworkIdentifiers)
                 }
                 Text(
                     "Геолокация определяется по данным IP и может быть неточной. Это не GPS-позиция устройства.",

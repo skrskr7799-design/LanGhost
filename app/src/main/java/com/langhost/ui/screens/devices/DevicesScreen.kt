@@ -66,7 +66,7 @@ fun DevicesScreen(
     val scanProgress by viewModel.scanProgress.collectAsStateWithLifecycle()
     val devices = state.devices
     val context = LocalContext.current
-    val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsStateWithLifecycle(initialValue = AppSettingsData())
+    val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsStateWithLifecycle(initialValue = AppSettingsData(maskNetworkIdentifiers = true))
     var showExportMenu by remember { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedFilter by rememberSaveable { mutableStateOf(DeviceFilter.ALL) }

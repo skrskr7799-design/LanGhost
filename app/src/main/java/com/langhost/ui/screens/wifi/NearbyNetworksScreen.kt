@@ -57,7 +57,7 @@ fun NearbyNetworksScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val repo = remember { NetworkRepository.getInstance(context) }
-    val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsStateWithLifecycle(initialValue = AppSettingsData())
+    val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsStateWithLifecycle(initialValue = AppSettingsData(maskNetworkIdentifiers = true))
     val networks by repo.nearbyNetworks.collectAsStateWithLifecycle()
     val signalSamples by repo.wifiSignalSamples.collectAsStateWithLifecycle()
     val currentNetwork by repo.networkInfo.collectAsStateWithLifecycle()

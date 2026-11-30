@@ -45,3 +45,7 @@ Nearby Wi-Fi shares one monotonic clock across lazy inventory cards and RSSI his
 ## LG-10A.1E — diagnostics UI first pass
 
 Utilities: generation guards prevent cancelled requests from overwriting subsequent results; reset on input edit/cancel, route or privacy change. Mask DNS query name in private mode. Utilities and Public IP use lifecycle-aware settings collection with masked initial defaults. Translate diagnostic status labels to Russian. Public IP route invalidation and physical accessibility checks remain pending. LockGate read-error branch verified present; physical biometric validation pending.
+
+### LG-10A.1E second pass
+
+Public IP results are hidden and invalidated on diagnostic route revision change; cancel outstanding lookup, guard late completion, require manual refresh. This is route revision based, not proof that public IP cannot change within a route. Devices, topology and nearby Wi-Fi use masked initial settings until persisted preferences load. Physical permission and VPN transition tests remain pending.
