@@ -13,3 +13,7 @@ IPv6 verification now considers longest matching route and rejects conflicting b
 ## LG-10A.1B — privacy first pass
 
 Masked text/CSV exports omit free-form hostnames, notes, vendor, OS and nicknames rather than attempting incomplete substitution. Temporary share files have unique names to avoid overwriting previously granted URIs. WatchWorker rereads preferences and checks cancellation before notifying. LockGate reviewed: fail-closed initial state, secure window and lifecycle epoch already present. Remaining: report image/text, settings read failures, UI masking, cache retention, actual biometric lifecycle and export tests. Masking is partial, not anonymization.
+
+## LG-10A.1B — second pass
+
+Text/image report names are generic when masked; image palette aligned, compression failure handled and bitmap recycled after write. Settings getOnce fallback masks identifiers. Lock settings read failure stays locked and displays error instead of indefinite spinner. Manifest explicitly disables backup and cleartext, FileProvider and scan receiver non-exported. Physical biometric, widget and privacy acceptance pending; UI initial settings defaults remain to audit.

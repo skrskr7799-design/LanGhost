@@ -41,7 +41,7 @@ class AppSettings(private val context: Context) {
     }
 
     suspend fun getOnce(): AppSettingsData =
-        firstOrDefaultOnFailure(settingsFlow, AppSettingsData()) {
+        firstOrDefaultOnFailure(settingsFlow, AppSettingsData(maskNetworkIdentifiers = true)) {
             AppLog.warning(AppLog.Component.APP_SETTINGS, AppLog.Event.SETTINGS_READ_FALLBACK)
         }
 

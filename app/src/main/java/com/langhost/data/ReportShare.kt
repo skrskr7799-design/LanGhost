@@ -28,10 +28,10 @@ object ReportShare {
             appendLine("Шлюз: ${PrivacyFormatter.ip(network.gateway, maskIdentifiers)}")
             appendLine("Канал: ${network.channel} · ${network.signalDbm} dBm")
             if (score != null) appendLine("Оценка безопасности: $score/100")
-            appendLine("Устройств: ${devices.size} (онлайн ${devices.count { it.isOnline }})")
+            appendLine("Устройств: ${devices.size} (недавно подтверждено ${devices.count { it.isOnline }})")
             appendLine()
-            devices.take(30).forEach { d ->
-                appendLine("• ${PrivacyFormatter.deviceName(d, maskIdentifiers)} — ${PrivacyFormatter.ip(d.ip, maskIdentifiers)}${if (d.mac.isNotBlank()) " (${PrivacyFormatter.mac(d.mac, maskIdentifiers)})" else ""}")
+            devices.take(30).forEachIndexed { index, d ->
+                appendLine("• ${(if (maskIdentifiers) "Устройство ${index + 1}" else d.displayName)} — ${PrivacyFormatter.ip(d.ip, maskIdentifiers)}${if (d.mac.isNotBlank()) " (${PrivacyFormatter.mac(d.mac, maskIdentifiers)})" else ""}")
             }
         }
     }
@@ -48,8 +48,15 @@ object ReportShare {
         return try {
             val bmp = renderCard(network, devices, score, maskIdentifiers)
             val file = ShareFileStore.create(context, "langhost_report_${System.currentTimeMillis()}.png")
-            FileOutputStream(file).use { out ->
-                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            try {
+                FileOutputStream(file).use { out ->
+                    check(bmp.compress(Bitmap.CompressFormat.PNG, 100, out))
+                }
+            } catch (error: Exception) {
+                file.delete()
+                throw error
+            } finally {
+                bmp.recycle()
             }
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             Intent(Intent.ACTION_SEND).apply {
@@ -68,7 +75,7 @@ object ReportShare {
         val h = 1400
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.parseColor("#0D0D12"))
+        c.drawColor(Color.parseColor("#101115"))
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
@@ -80,7 +87,7 @@ object ReportShare {
             textSize = 40f
         }
         val accent = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#5B8CFF")
+            color = Color.parseColor("#FF2E8A")
             textSize = 48f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
@@ -98,15 +105,15 @@ object ReportShare {
             c.drawText("Безопасность: $score/100", 80f, y, body)
             y += 55f
         }
-        c.drawText("Устройств: ${devices.size} · онлайн ${devices.count { it.isOnline }}", 80f, y, body)
+        c.drawText("Устройств: ${devices.size} · недавно подтверждено ${devices.count { it.isOnline }}", 80f, y, body)
         y += 90f
 
         val line = Paint().apply { color = Color.parseColor("#2A2A3A"); strokeWidth = 2f }
         c.drawLine(80f, y, w - 80f, y, line)
         y += 60f
 
-        devices.take(12).forEach { d ->
-            c.drawText("${PrivacyFormatter.deviceName(d, maskIdentifiers).take(22)}  ${PrivacyFormatter.ip(d.ip, maskIdentifiers)}", 80f, y, body)
+        devices.take(12).forEachIndexed { index, d ->
+            c.drawText("${(if (maskIdentifiers) "Устройство ${index + 1}" else d.displayName).take(22)}  ${PrivacyFormatter.ip(d.ip, maskIdentifiers)}", 80f, y, body)
             y += 50f
         }
 
