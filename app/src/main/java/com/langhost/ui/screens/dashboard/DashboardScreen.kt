@@ -2,6 +2,12 @@ package com.langhost.ui.screens.dashboard
 
 import android.Manifest
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Path
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.ui.res.painterResource
@@ -177,11 +183,14 @@ fun DashboardScreen(
                     .padding(horizontal = if (isWideLayout) 32.dp else LanGhostSpacing.md, vertical = LanGhostSpacing.lg),
                 verticalArrangement = Arrangement.spacedBy(LanGhostSpacing.md)
             ) {
-            PageHeading(
-                title = "Обзор сети",
-                subtitle = "Состояние и активность вашей локальной сети",
-                eyebrow = "LIVE OVERVIEW"
-            )
+            if(isWideLayout) PageHeading(title="Обзор сети",subtitle="Состояние, устройства и ключевые показатели",eyebrow="LIVE OVERVIEW")
+            else Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                Text("МОЯ СЕТЬ",style=MaterialTheme.typography.titleSmall,color=TextSecondary,fontWeight=FontWeight.Bold)
+                HorizontalDivider(Modifier.weight(1f),color=Border)
+                Canvas(Modifier.size(32.dp,12.dp)) {
+                    for(i in 0..3) drawLine(Primary.copy(alpha=1f-i*.2f),Offset(i*7.dp.toPx(),size.height),Offset(i*7.dp.toPx()+7.dp.toPx(),0f),3.dp.toPx())
+                }
+            }
 
             if (!permissionState.allPermissionsGranted) {
                 PermissionNotice(onRequest = { permissionState.launchMultiplePermissionRequest() })
@@ -206,9 +215,9 @@ fun DashboardScreen(
 
             val hero: @Composable () -> Unit = {
                 Surface(shape=CutCornerShape(16.dp),color=Surface,border=BorderStroke(1.dp,Border)) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(SurfaceElevated,Surface,Background))).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                         StatusBadge(if(network.isConnected) "Подключено" else "Нет связи",if(network.isConnected) StatusTone.Success else StatusTone.Warning)
-                        Text(if(network.isConnected) network.ssid.ifBlank { "Локальная сеть" } else "Нет активной сети",style=MaterialTheme.typography.headlineMedium,color=TextPrimary,fontWeight=FontWeight.Bold)
+                        Text(if(network.isConnected) if(appSettings.maskNetworkIdentifiers) "Локальная сеть" else network.ssid.ifBlank { "Локальная сеть" } else "Нет активной сети",style=MaterialTheme.typography.headlineMedium,color=TextPrimary,fontWeight=FontWeight.Bold)
                         Text(PrivacyFormatter.ip(network.ipAddress,appSettings.maskNetworkIdentifiers)+" · "+network.transport.name,style=TechnicalTypography,color=TextSecondary)
                         GhostRadar(state.devices.filter { network.isConnected },state.isScanning,appSettings.maskNetworkIdentifiers,onDeviceClick,onNavigateToTopology)
                         ScanControl(state.isScanning,scanProgress,{viewModel.cancelScan()},state.lastScanTime>0L,permissionState.allPermissionsGranted) {
@@ -269,7 +278,7 @@ private fun DashboardMetrics(
         horizontalArrangement = Arrangement.spacedBy(LanGhostSpacing.sm)
     ) {
         MetricTile(
-            label = "Устройства онлайн",
+            label = "Недавно подтверждены",
             value = onlineDevices?.toString() ?: "—",
             detail = if (onlineDevices == null) "Ещё не сканировали" else "из $totalDevices обнаруженных",
             accent = AccentCyan,
@@ -401,9 +410,10 @@ private fun ScanControl(
         enabled = !isScanning && !progress.running,
         modifier = Modifier.fillMaxWidth().height(58.dp),
         shape = CutCornerShape(12.dp),
+        border = BorderStroke(1.dp,Primary.copy(alpha=.8f)),
         colors = ButtonDefaults.buttonColors(
-            containerColor = Primary,
-            contentColor = OnPrimary,
+            containerColor = SurfaceHighlight,
+            contentColor = TextPrimary,
             disabledContainerColor = Primary.copy(alpha = 0.5f)
         )
     ) {
@@ -425,7 +435,7 @@ private fun ScanControl(
                     isScanning -> "Сканирование сети…"
                     !permissionGranted -> "Разрешить доступ для сканирования"
                     hasScanned -> "Обновить сканирование"
-                    else -> "Просканировать сеть"
+                    else -> "Сканировать сеть"
                 },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold

@@ -4,3 +4,5 @@ Approved mobile and tablet concepts, 2026-11-30. Original user SVG geometry reta
 08.1 tokens and brand; 08.2 adaptive navigation; 08.3 dashboard/radar; 08.4 devices; 08.5 Wi-Fi/doctor; 08.6 security/history/tools/settings; 08.7 accessibility, motion, consistency. LG10A signed release and physical validation before agent discussion. 
 
 LG-08.2: mobile four-tab cut-corner navigation, expanded 224dp branded sidebar with seven functional destinations and settings. Agent omitted until post-release. Existing screens and navigation graph preserved. Physical layout validation pending.
+
+LG-08.3B: restrained gradient surfaces, dotted radar field, animated sweep only during scan, adaptive node capacity and accessible confirmation labels. Unconfirmed gateway is neutral; masked overview hides SSID. No measured traffic or latency invented. Physical rendering validation pending.
