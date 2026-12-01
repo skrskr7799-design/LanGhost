@@ -117,7 +117,7 @@ internal class AndroidNsdDiscovery(context: Context) {
                         serviceName = ProtocolEvidence.sanitize(service.serviceName)
                     )
                 ) ?: return
-                if (pendingResolutions.incrementAndGet() > MAX_PENDING_RESOLUTIONS) {
+                if (pendingResolutions.incrementAndGet() > (if (supportsServiceInfoCallbacks()) MAX_PENDING_RESOLUTIONS else 1)) {
                     pendingResolutions.decrementAndGet()
                     results.resolutionFailed()
                     return
@@ -300,6 +300,10 @@ internal class AndroidNsdDiscovery(context: Context) {
             "_smb._tcp.",
             "_googlecast._tcp.",
             "_airplay._tcp.",
+            "_raop._tcp.",
+            "_adb-tls-connect._tcp.",
+            "_workstation._tcp.",
+            "_printer._tcp.",
             "_ipp._tcp.",
             "_ipps._tcp.",
             "_hap._tcp.",
@@ -309,9 +313,9 @@ internal class AndroidNsdDiscovery(context: Context) {
         val DIRECT_EXECUTOR = Executor { command -> command.run() }
         const val START_TIMEOUT_MS = 2_000L
         const val STOP_TIMEOUT_MS = 500L
-        const val DISCOVERY_WINDOW_MS = 1_500L
-        const val RESOLUTION_GRACE_MS = 300L
-        const val MAX_PENDING_RESOLUTIONS = 4
+        const val DISCOVERY_WINDOW_MS = 3_000L
+        const val RESOLUTION_GRACE_MS = 1_000L
+        const val MAX_PENDING_RESOLUTIONS = 16
         const val MAX_RESOLVED_HOSTS = 256
     }
 }
