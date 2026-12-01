@@ -197,6 +197,11 @@ fun DeviceDetailScreen(
                     HorizontalDivider(color = Divider)
                     InfoRow("Имя хоста", if(appSettings.maskNetworkIdentifiers) "Скрыто" else device.hostname.ifBlank { "—" })
                     InfoRow("Владелец MAC-префикса", device.vendor.takeUnless { it == "Random MAC" }.orEmpty().ifBlank { "Неизвестно" })
+                    if (!appSettings.maskNetworkIdentifiers) {
+                        if (device.advertisedName.isNotBlank()) InfoRow("Объявленное имя", device.advertisedName)
+                        if (device.advertisedManufacturer.isNotBlank()) InfoRow("Производитель (UPnP)", device.advertisedManufacturer)
+                        if (device.advertisedModel.isNotBlank()) InfoRow("Модель (UPnP)", device.advertisedModel)
+                    }
                     if (device.virtualHardwareHint.isNotBlank()) InfoRow("Признак виртуального адаптера", device.virtualHardwareHint)
                     InfoRow("Тип", typeLabel(device.deviceType))
                     InfoRow(

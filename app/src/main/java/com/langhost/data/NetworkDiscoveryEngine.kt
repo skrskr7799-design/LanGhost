@@ -157,7 +157,9 @@ internal class NetworkDiscoveryEngine(
                 .groupBy({ it.key }, { it.value })
                 .filterKeys { it in scopedNsdServiceIps || it in scopedSsdpServiceIps }
                 .mapValues { (_, evidenceLists) ->
-                    evidenceLists.flatten().distinct().take(MAX_PROTOCOL_EVIDENCE_PER_HOST)
+                    evidenceLists.flatten().distinct()
+                        .sortedByDescending { it.isUpnpDescription }
+                        .take(MAX_PROTOCOL_EVIDENCE_PER_HOST)
                 }
         )
         }

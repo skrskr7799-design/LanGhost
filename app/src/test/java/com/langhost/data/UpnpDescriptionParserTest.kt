@@ -26,6 +26,7 @@ class UpnpDescriptionParserTest {
         assertNotNull(result)
         requireNotNull(result)
         assertEquals(ProtocolEvidenceSource.SSDP, result.source)
+        org.junit.Assert.assertTrue(result.isUpnpDescription)
         assertEquals("Living room & TV", result.friendlyName)
         assertEquals("Samsung", result.manufacturer)
         assertEquals("Smart TV", result.model)

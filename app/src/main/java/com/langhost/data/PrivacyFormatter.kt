@@ -41,6 +41,16 @@ object PrivacyFormatter {
         return result
     }
 
-    fun deviceName(device: Device, enabled: Boolean): String =
-        deviceText(device.displayName, device, enabled)
+    fun deviceName(device: Device, enabled: Boolean): String {
+        if (!enabled) return device.displayName
+        // Advertised labels can embed personal names or arbitrary identifiers
+        // that cannot be reliably redacted. Hide these automatic fallbacks.
+        val label = when {
+            device.nickname.isNotBlank() -> device.nickname
+            device.hostname.isNotBlank() && device.hostname != device.ip -> device.hostname
+            device.vendor.isNotBlank() && device.vendor != "Random MAC" -> device.vendor
+            else -> device.ip
+        }
+        return deviceText(label, device, true)
+    }
 }

@@ -229,7 +229,7 @@ internal object SsdpResponseParser {
         }
         return Response(ProtocolEvidence(
             source = ProtocolEvidenceSource.SSDP,
-            friendlyName = ProtocolEvidence.sanitize(usn.substringBefore("::").removePrefix("uuid:"), 72),
+            // USN is an opaque identifier, not a device name. Do not retain it.
             server = ProtocolEvidence.sanitize(headers["server"], 96),
             deviceType = ProtocolEvidence.sanitize(deviceType, 96)
         ), location.takeIf { locationCount == 1 && it.isNotBlank() })

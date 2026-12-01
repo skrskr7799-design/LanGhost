@@ -30,6 +30,20 @@ class PrivacyFormatterTest {
     }
 
     @Test
+    fun hidesAutomaticAdvertisedNamesAndModelsWhenMasking() {
+        val device = com.langhost.data.model.Device(ip = "192.168.1.42", protocolEvidence = listOf(
+            com.langhost.data.model.ProtocolEvidence(
+                com.langhost.data.model.ProtocolEvidenceSource.SSDP,
+                friendlyName = "Personal TV", model = "Private model", isUpnpDescription = true
+            )
+        ))
+        assertEquals("Personal TV", PrivacyFormatter.deviceName(device, false))
+        assertEquals("192.168.••.••", PrivacyFormatter.deviceName(device, true))
+        assertEquals("Vendor", PrivacyFormatter.deviceName(device.copy(vendor = "Vendor"), true))
+        assertEquals("My TV", PrivacyFormatter.deviceName(device.copy(nickname = "My TV"), true))
+    }
+
+    @Test
     fun masksFallbackDeviceNameAndKnownIdentifiersInLabels() {
         val device = com.langhost.data.model.Device(ip = "192.168.1.42", mac = "AA:BB:CC:DD:EE:FF")
         assertEquals("192.168.••.••", PrivacyFormatter.deviceName(device, true))

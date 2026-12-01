@@ -108,7 +108,8 @@ internal object UpnpDescriptionParser {
                 friendlyName = values["friendlyName"].orEmpty(),
                 manufacturer = values["manufacturer"].orEmpty(),
                 model = values["modelName"].orEmpty(),
-                deviceType = values["deviceType"].orEmpty()
+                deviceType = values["deviceType"].orEmpty(),
+                isUpnpDescription = true
             )
         }
     }

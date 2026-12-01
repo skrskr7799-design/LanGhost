@@ -14,7 +14,9 @@ data class ProtocolEvidence(
     val manufacturer: String = "",
     val model: String = "",
     val server: String = "",
-    val deviceType: String = ""
+    val deviceType: String = "",
+    /** True only for metadata parsed from a validated root-device description. */
+    val isUpnpDescription: Boolean = false
 ) {
     companion object {
         private const val MAX_FIELD_LENGTH = 96

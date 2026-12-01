@@ -60,20 +60,45 @@ data class Device(
             nickname.isNotBlank() -> nickname
             hostname.isNotBlank() && hostname != ip -> hostname
             advertisedName.isNotBlank() -> advertisedName
+            advertisedModel.isNotBlank() -> advertisedModel
             vendor.isNotBlank() && vendor != "Random MAC" -> vendor
             else -> ip
         }
 
-    /** A service instance label, not a verified hostname or hardware identity. */
+    /** Self-reported metadata, never a hostname or stable hardware identity. */
+    private val upnpDescriptions: List<ProtocolEvidence>
+        get() = protocolEvidence.filter { it.source == ProtocolEvidenceSource.SSDP && it.isUpnpDescription }
+
+    private fun usableAdvertisedLabel(value: String): String {
+        val label = ProtocolEvidence.sanitize(value)
+        if (label.isBlank() || label == ip || label.startsWith("_") ||
+            label.startsWith("uuid:", ignoreCase = true) ||
+            label.startsWith("urn:", ignoreCase = true) ||
+            label.contains("://") ||
+            label.matches(Regex("(?i)[0-9a-f]{12,}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) ||
+            label.matches(Regex("(?i)([0-9a-f]{2}[:-]){5}[0-9a-f]{2}")) ||
+            label.matches(Regex("[0-9]+(\\.[0-9]+){3}")) ||
+            label.any { Character.getType(it) == Character.FORMAT.toInt() }) return ""
+        return label
+    }
+
+    private fun uniqueLabel(values: List<String>): String =
+        values.map(::usableAdvertisedLabel).filter { it.isNotBlank() }.distinct().singleOrNull().orEmpty()
+
+    val advertisedManufacturer: String
+        get() = uniqueLabel(upnpDescriptions.map { it.manufacturer })
+
+    val advertisedModel: String
+        get() = uniqueLabel(upnpDescriptions.map { it.model })
+
     val advertisedName: String
         get() {
-            val names = protocolEvidence.asSequence()
-                .filter { it.source == ProtocolEvidenceSource.DNS_SD }
-                .map { ProtocolEvidence.sanitize(it.serviceName) }
-                .filter { it.isNotBlank() && it != ip && !it.startsWith("_") }
-                .filterNot { it.matches(Regex("(?i)[0-9a-f]{12,}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) }
-                .distinct().toList()
-            return names.singleOrNull().orEmpty()
+            val names = upnpDescriptions.map { usableAdvertisedLabel(it.friendlyName) }
+                .filter { it.isNotBlank() }.distinct()
+            if (names.size > 1) return ""
+            return names.singleOrNull() ?: uniqueLabel(
+                protocolEvidence.filter { it.source == ProtocolEvidenceSource.DNS_SD }.map { it.serviceName }
+            )
         }
 
     val platformEvidence: List<String> get() = PlatformAssessment.assess(hostname, openPorts, httpFingerprint, protocolEvidence).signals

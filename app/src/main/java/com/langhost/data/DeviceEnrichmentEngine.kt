@@ -83,7 +83,7 @@ internal class DeviceEnrichmentEngine(
         val ports = previousEndpoint?.openPorts.orEmpty()
         val httpFingerprint = previousEndpoint?.httpFingerprint.orEmpty()
         val currentProtocolEvidence = (if (replaceProtocolEvidence) protocolEvidence else previousEndpoint?.protocolEvidence.orEmpty() + protocolEvidence)
-            .distinct().take(MAX_PROTOCOL_EVIDENCE)
+            .distinct().sortedByDescending { it.isUpnpDescription }.take(MAX_PROTOCOL_EVIDENCE)
         val classification = DeviceTypeClassifier.classify(
             hostname = hostname,
             vendor = vendor.ifBlank { previous?.vendor.orEmpty() },
