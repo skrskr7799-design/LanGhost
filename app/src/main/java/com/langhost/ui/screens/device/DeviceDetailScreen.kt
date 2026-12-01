@@ -154,7 +154,7 @@ fun DeviceDetailScreen(
                         }
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(PrivacyFormatter.deviceName(device, appSettings.maskNetworkIdentifiers), style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
-                            Text(device.vendor.ifBlank { typeLabel(device.deviceType) }, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            Text(device.vendor.ifBlank { typeLabel(device.deviceType) }, style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         IconButton(onClick = { viewModel.toggleFavorite() }, enabled = canCustomize && !state.isSaving) {
                             Icon(if (state.isFavorite) Icons.Default.Star else Icons.Default.StarBorder, contentDescription = "Избранное", tint = if (state.isFavorite) Secondary else TextSecondary)
@@ -190,6 +190,18 @@ fun DeviceDetailScreen(
                     }
                 }
             }
+            key(diagnosticEndpointKey(device)) {
+                if (wide) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+                        Box(Modifier.weight(1f)) { PingHistorySection(device) }
+                        Box(Modifier.weight(1f)) { PortDiagnosticSection(state, viewModel::scanPorts) }
+                    }
+                } else {
+                    PingHistorySection(device)
+                    PortDiagnosticSection(state, viewModel::scanPorts)
+                }
+            }
+
             val identity: @Composable () -> Unit = {
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Surface), shape = LanGhostShapes.card, border = androidx.compose.foundation.BorderStroke(1.dp, Border.copy(alpha = 0.72f))) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -261,7 +273,6 @@ fun DeviceDetailScreen(
                 }
             } else { identity(); operations() }
 
-            key(device.stableId, device.ip, device.networkBssid) { PingHistorySection(device = device) }
             com.langhost.ui.components.DeviceHistoryPanel(device, repository, appSettings.maskNetworkIdentifiers)
 
             if (device.mac.isNotBlank() && !device.isLocalDevice) {
@@ -303,42 +314,6 @@ fun DeviceDetailScreen(
                 }
             }
 
-            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Surface), shape = LanGhostShapes.card) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Сканер портов", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                        Button(onClick = { viewModel.scanPorts() }, enabled = !state.isScanningPorts, colors = ButtonDefaults.buttonColors(containerColor = Primary)) {
-                            if (state.isScanningPorts) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = OnPrimary)
-                                Spacer(Modifier.width(8.dp))
-                                Text("...")
-                            } else Text("Сканировать")
-                        }
-                    }
-                    if (state.isScanningPorts) {
-                        LoadingState(
-                            title = "Проверяем доступные порты",
-                            description = "Результат появится после завершения сетевых проб."
-                        )
-                    }
-                    state.portScanError?.let { message ->
-                        ErrorState(
-                            title = "Проверка портов не завершена",
-                            description = message,
-                            onRetry = { viewModel.scanPorts() }
-                        )
-                    }
-                    if (state.openPorts.isNotEmpty()) {
-                        Text("Открытые порты (${state.openPorts.size}):", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-                        Text(state.openPorts.joinToString("  ·  "), style = TechnicalTypography, color = Primary, fontWeight = FontWeight.Medium)
-                        Text("Наблюдения TCP, не оценка уязвимости",style=MaterialTheme.typography.labelSmall,color=TextSecondary)
-                    } else if (state.hasScannedPorts && state.portScanError == null && !state.isScanningPorts) {
-                        Text("Открытые TCP-порты не обнаружены в проверенном наборе.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                    } else if (!state.isScanningPorts && state.portScanError == null) {
-                        Text("Проверка ещё не выполнялась. Пустой список не означает, что открытых портов нет.", style = MaterialTheme.typography.bodySmall, color = TextTertiary)
-                    }
-                }
-            }
 
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Surface), shape = LanGhostShapes.card) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
