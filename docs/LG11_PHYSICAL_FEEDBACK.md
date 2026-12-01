@@ -11,3 +11,5 @@ LG-11.2A first pass: DNS-SD discovery window 3s plus 1s resolution grace; modern
 LG-11.2A second pass: use a unique sanitized DNS-SD instance label as display-name fallback, without changing hostname or identity. Conflicting/opaque labels fall back to vendor/IP. Added unit tests. Privacy masking of display labels must be verified before release. Legacy queue and reverse DNS pending.
 
 LG-11.2A third pass: legacy DNS-SD uses bounded 64-entry channel and one sequential resolution worker. Worker cancelled at discovery deadline; outstanding platform callbacks may still arrive, and queued requests may remain unresolved. Modern path unchanged. Reverse DNS pending.
+
+LG-11.2A follow-up: mark legacy discovery partial when queued requests remain at deadline. Reverse DNS deferred: current DeviceProbe has no explicit local DNS server selection; do not use unbound canonicalHostName or system resolver for private PTR without a scoped policy. UPnP next.

@@ -78,6 +78,8 @@ internal class AndroidNsdDiscovery(context: Context) {
                 } finally {
                     legacyQueue.close()
                     worker.cancel()
+                    // A bounded window may expire with unresolved announcements.
+                    if (legacyQueue.tryReceive().isSuccess) results.resolutionFailed()
                 }
             }
             val resolved = results.addresses()
