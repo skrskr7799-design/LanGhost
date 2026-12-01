@@ -24,6 +24,33 @@ class SsdpDiscoveryResultsTest {
     }
 
     @Test
+    fun locationsAreTransientAndDescriptionFailurePreservesDiscovery() {
+        val results = SsdpDiscoveryResults()
+        val ip = "192.168.1.44"
+        results.addResponder(ip, evidence, "http://192.168.1.45/device.xml")
+        results.addResponder(ip, evidence, "http://192.168.1.44/device.xml")
+        assertEquals(listOf(UpnpDescriptionCandidate(ip, "http://192.168.1.44/device.xml")),
+            results.takeDescriptionCandidates())
+        assertEquals(emptyList<UpnpDescriptionCandidate>(), results.takeDescriptionCandidates())
+        results.addDescriptions(emptyMap())
+        assertEquals(listOf(evidence), results.protocolEvidenceByIp()[ip])
+        assertEquals(DiscoverySourceStatus.RESPONDED, results.status())
+    }
+
+    @Test
+    fun descriptionIsPrioritizedWithoutAddingUnobservedHosts() {
+        val results = SsdpDiscoveryResults()
+        val ip = "192.168.1.44"
+        repeat(25) { results.addResponder(ip, evidence.copy(server = "server$it")) }
+        val description = evidence.copy(friendlyName = "Living room TV", model = "Smart TV")
+        results.addDescriptions(mapOf(ip to description, "192.168.1.45" to description))
+        assertEquals(setOf(ip), results.snapshot())
+        val items = results.protocolEvidenceByIp().getValue(ip)
+        assertEquals(16, items.size)
+        assertEquals(description, items.first())
+    }
+
+    @Test
     fun noResponsesAfterSuccessfulWindowProduceNoResponses() {
         val results = SsdpDiscoveryResults()
 

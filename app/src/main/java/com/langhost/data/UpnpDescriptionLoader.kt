@@ -50,13 +50,16 @@ internal class UpnpDescriptionLoader {
     suspend fun load(
         network: Network?,
         subnet: Ipv4Subnet,
-        candidates: List<UpnpDescriptionCandidate>
+        candidates: List<UpnpDescriptionCandidate>,
+        beforeBatch: suspend () -> Unit = {}
     ): Map<String, ProtocolEvidence> = withContext(Dispatchers.IO) {
         if (network == null) return@withContext emptyMap()
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(5_000)
         val result = linkedMapOf<String, ProtocolEvidence>()
         for (batch in selectUpnpDescriptions(candidates, subnet).chunked(4)) {
             currentCoroutineContext().ensureActive()
+            if (deadline - System.nanoTime() <= 0) break
+            beforeBatch()
             if (deadline - System.nanoTime() <= 0) break
             val replies = coroutineScope {
                 batch.map { (ip, uri) ->

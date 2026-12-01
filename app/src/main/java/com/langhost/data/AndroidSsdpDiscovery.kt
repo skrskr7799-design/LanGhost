@@ -1,6 +1,7 @@
 package com.langhost.data
 
 import android.net.Network
+import com.langhost.data.network.Ipv4Subnet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -22,7 +23,11 @@ import com.langhost.data.model.ProtocolEvidenceSource
  * active Android Network before sending anything.
  */
 internal class AndroidSsdpDiscovery {
-    suspend fun discover(activeNetwork: Network?): DiscoverySourceResult<Set<String>> = withContext(Dispatchers.IO) {
+    suspend fun discover(
+        activeNetwork: Network?,
+        subnet: Ipv4Subnet? = null,
+        ensureScope: suspend () -> Unit = {}
+    ): DiscoverySourceResult<Set<String>> = withContext(Dispatchers.IO) {
         if (activeNetwork == null) return@withContext DiscoverySourceResult(emptySet(), DiscoverySourceStatus.UNAVAILABLE)
 
         val results = SsdpDiscoveryResults()
@@ -54,6 +59,19 @@ internal class AndroidSsdpDiscovery {
                 },
                 close = socket::close
             )
+        }
+        val candidates = results.takeDescriptionCandidates()
+        if (subnet != null && candidates.isNotEmpty()) {
+            ensureScope()
+            val descriptions = try {
+                UpnpDescriptionLoader().load(activeNetwork, subnet, candidates, beforeBatch = ensureScope)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                emptyMap()
+            }
+            ensureScope()
+            results.addDescriptions(descriptions)
         }
         DiscoverySourceResult(
             value = results.snapshot(),
@@ -103,8 +121,10 @@ internal suspend fun runSsdpReceiveLoop(
         try {
             val packet = receive(buffer)
             val host = packet.address as? Inet4Address ?: continue
-            val evidence = SsdpResponseParser.parseResponse(packet.data, packet.length)
-            if (evidence != null) host.hostAddress?.let { results.addResponder(it, evidence) }
+            val response = SsdpResponseParser.parseWithLocation(packet.data, packet.length)
+            if (response != null) host.hostAddress?.let { ip ->
+                results.addResponder(ip, response.evidence, response.location)
+            }
         } catch (_: SocketTimeoutException) {
             // A receive timeout is expected while waiting for unicast M-SEARCH replies.
             continue
@@ -174,7 +194,12 @@ internal object SsdpResponseParser {
     fun isValidResponse(packet: ByteArray, length: Int): Boolean =
         parseResponse(packet, length) != null
 
-    fun parseResponse(packet: ByteArray, length: Int): ProtocolEvidence? {
+    fun parseResponse(packet: ByteArray, length: Int): ProtocolEvidence? =
+        parseWithLocation(packet, length)?.evidence
+
+    internal class Response(val evidence: ProtocolEvidence, val location: String?)
+
+    fun parseWithLocation(packet: ByteArray, length: Int): Response? {
         if (length <= 0 || length > packet.size) return null
         val lines = String(packet, 0, length, Charsets.US_ASCII)
             .lineSequence()
@@ -198,12 +223,15 @@ internal object SsdpResponseParser {
         val location = headers["location"].orEmpty()
         if (usn.isBlank() && location.isBlank()) return null
 
-        // LOCATION is intentionally never retained: URLs may contain credentials or tokens.
-        return ProtocolEvidence(
+        // LOCATION stays transient; duplicate headers are not eligible for loading.
+        val locationCount = lines.drop(1).count {
+            it.substringBefore(':').trim().equals("location", ignoreCase = true)
+        }
+        return Response(ProtocolEvidence(
             source = ProtocolEvidenceSource.SSDP,
             friendlyName = ProtocolEvidence.sanitize(usn.substringBefore("::").removePrefix("uuid:"), 72),
             server = ProtocolEvidence.sanitize(headers["server"], 96),
             deviceType = ProtocolEvidence.sanitize(deviceType, 96)
-        )
+        ), location.takeIf { locationCount == 1 && it.isNotBlank() })
     }
 }

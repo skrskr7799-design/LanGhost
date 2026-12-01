@@ -350,7 +350,12 @@ class NetworkRepository(context: Context) {
                     }.entries
                 },
                 discoverNsdServiceIps = { nsdDiscovery.discover(activeNetwork) },
-                discoverSsdpServiceIps = { ssdpDiscovery.discover(activeNetwork) },
+                discoverSsdpServiceIps = {
+                    val subnet = runCatching {
+                        com.langhost.data.network.Ipv4Subnet.fromAddressAndNetmask(localIp, networkInfo.netmask)
+                    }.getOrNull()
+                    ssdpDiscovery.discover(activeNetwork, subnet) { ensureCurrentNetworkScope(networkScope) }
+                },
                 discoverHostReachabilityIps = { candidates ->
                     icmpDiscovery.discover(
                         candidateIps = candidates,

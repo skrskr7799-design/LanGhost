@@ -64,6 +64,16 @@ class AndroidSsdpDiscoveryTest {
         assertFalse(SsdpResponseParser.isValidResponse(missingHeaders, missingHeaders.size))
     }
 
+    @Test
+    fun duplicateLocationHeadersNeverProduceDescriptionTarget() {
+        val packet = ("HTTP/1.1 200 OK\r\nST: upnp:rootdevice\r\n" +
+            "LOCATION: http://192.168.1.44/a.xml\r\n" +
+            "Location: http://192.168.1.44/b.xml\r\n\r\n").toByteArray()
+        val parsed = requireNotNull(SsdpResponseParser.parseWithLocation(packet, packet.size))
+        assertEquals(null, parsed.location)
+        assertTrue(SsdpResponseParser.isValidResponse(packet, packet.size))
+    }
+
     private val responder = InetAddress.getByName("192.168.1.44")
     private val validPacket = (
         "HTTP/1.1 200 OK\r\n" +
