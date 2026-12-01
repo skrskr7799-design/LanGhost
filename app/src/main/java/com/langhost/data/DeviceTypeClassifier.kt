@@ -48,7 +48,7 @@ internal object DeviceTypeClassifier {
         if (DeviceType.PHONE in hostProducts) add(DeviceType.PHONE, 52, "hostname:phone")
         if (DeviceType.TABLET in hostProducts) add(DeviceType.TABLET, 55, "hostname:tablet")
         hostMatch(DeviceType.TV, 55, "hostname:tv",
-            "smart-tv", "smarttv", "webos", "bravia", "chromecast", "firetv", "roku", "apple-tv", "shield-tv")
+            "smart-tv", "smarttv", "webos", "bravia", "chromecast", "firetv", "roku", "apple-tv", "shield-tv", "android-tv", "android tv", "google-tv", "google tv")
         hostMatch(DeviceType.LAPTOP, 52, "hostname:laptop",
             "laptop", "notebook", "macbook", "thinkpad")
         hostMatch(DeviceType.PC, 48, "hostname:computer",
@@ -217,7 +217,7 @@ internal object DeviceTypeClassifier {
         }
         if (has("smart ?tv|android tv|google tv|apple tv|fire ?tv|bravia|webos|chromecast|shield tv|roku tv|tv")) types += DeviceType.TV
         if (has("macbook(?:air|pro)?|thinkpad|laptop|notebook")) types += DeviceType.LAPTOP
-        if (has("desktop|workstation|windows pc|gaming pc|imac|mac mini")) types += DeviceType.PC
+        if (has("desktop|windows pc|gaming pc|imac|mac mini")) types += DeviceType.PC
         if (has("diskstation|synology|qnap|terramaster|nas")) types += DeviceType.NAS
         if (has("printer|laserjet|officejet|print server")) types += DeviceType.PRINTER
         if (has("ipcam|ip camera|camera|nvr|hikvision|dahua|reolink")) types += DeviceType.CAMERA
