@@ -18,7 +18,7 @@ SOURCES = {
 }
 MAX_BYTES = 32 * 1024 * 1024
 
-def parse_registry(raw, registry, width, minimum):
+def parse_registry(raw, registry, width, minimum, conflicts=None):
     if not raw or len(raw) > MAX_BYTES:
         raise ValueError("Invalid registry size")
     reader = csv.DictReader(io.StringIO(raw.decode("utf-8-sig"), newline=""))
@@ -35,8 +35,14 @@ def parse_registry(raw, registry, width, minimum):
         name = "".join(c for c in name if not unicodedata.category(c).startswith("C"))[:160].strip()
         if not name:
             raise ValueError("Empty registrant")
+        if conflicts is not None and prefix in conflicts:
+            continue
         if prefix in records and records[prefix] != name:
-            raise ValueError("Conflicting assignments")
+            if conflicts is None:
+                raise ValueError("Conflicting assignments")
+            conflicts.add(prefix)
+            del records[prefix]
+            continue
         records[prefix] = name
     if len(records) < minimum:
         raise ValueError("Unexpectedly small registry")
@@ -56,11 +62,14 @@ def build(output, input_dir=None):
                                 "--max-time", "90", "--max-filesize", str(MAX_BYTES), "--retry", "2",
                                 "--output", str(target), url], check=True)
                 raw = target.read_bytes()
-            records = parse_registry(raw, registry, width, minimum)
+            conflicts = set()
+            records = parse_registry(raw, registry, width, minimum, conflicts)
+            if conflicts:
+                print(f"{registry}: omitted {len(conflicts)} ambiguous assignments")
             if merged.keys() & records.keys():
                 raise ValueError("Overlapping identical prefix keys")
             merged.update(records)
-            manifest["sources"][registry] = {"url": url, "sha256": hashlib.sha256(raw).hexdigest(), "records": len(records)}
+            manifest["sources"][registry] = {"url": url, "sha256": hashlib.sha256(raw).hexdigest(), "records": len(records), "ambiguous_prefixes": sorted(conflicts)}
         if len(merged) > 200_000:
             raise ValueError("Registry exceeds application budget")
         data = ("# IEEE public listing; registrant is not verified device manufacturer\n" +

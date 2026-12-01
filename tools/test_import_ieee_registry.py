@@ -12,6 +12,12 @@ class RegistryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_registry(b"Registry,Assignment,Organization Name\nMA-L,001122,Example\n", "MA-L", 6, 2)
 
+    def test_ambiguous_prefix_is_never_reintroduced(self):
+        raw = b"Registry,Assignment,Organization Name\nMA-L,001122,A\nMA-L,001122,B\nMA-L,001122,A\nMA-L,001133,C\n"
+        conflicts = set()
+        self.assertEqual({"001133": "C"}, parse_registry(raw, "MA-L", 6, 1, conflicts))
+        self.assertEqual({"001122"}, conflicts)
+
     def test_conflict_and_wrong_registry(self):
         with self.assertRaises(ValueError):
             parse_registry(b"Registry,Assignment,Organization Name\nMA-L,001122,A\nMA-L,001122,B\n", "MA-L", 6, 1)
