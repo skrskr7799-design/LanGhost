@@ -1,8 +1,18 @@
 package com.langhost.ui.screens.channels
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.langhost.ui.components.rememberVisibleClock
+
 import android.Manifest
 import android.os.Build
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import com.langhost.data.model.WifiNetwork
+import com.langhost.data.spectrumSegments
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -49,13 +59,13 @@ fun ChannelAnalyzerScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val repo = remember { NetworkRepository.getInstance(context) }
-    val network by repo.networkInfo.collectAsState()
-    val networks by repo.nearbyNetworks.collectAsState()
-    val completed by repo.nearbyScanCompleted.collectAsState()
-    val scanTime by repo.nearbyScanTime.collectAsState()
+    val network by repo.networkInfo.collectAsStateWithLifecycle()
+    val networks by repo.nearbyNetworks.collectAsStateWithLifecycle()
+    val completed by repo.nearbyScanCompleted.collectAsStateWithLifecycle()
+    val scanTime by repo.nearbyScanTime.collectAsStateWithLifecycle()
     var scanning by remember { mutableStateOf(false) }
     var scanError by remember { mutableStateOf<String?>(null) }
-    var selectedBand by remember { mutableStateOf(SpectrumBand.GHZ_24) }
+    var selectedBand by rememberSaveable { mutableStateOf(SpectrumBand.GHZ_24) }
 
     val permissions = buildList {
         add(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -63,19 +73,28 @@ fun ChannelAnalyzerScreen(onBack: () -> Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.NEARBY_WIFI_DEVICES)
     }
     val permissionState = rememberMultiplePermissionsState(permissions)
-    val advice = remember(networks, network.channel) { ChannelAnalyzer.analyze(networks, network.channel) }
+    val elapsed by rememberVisibleClock(monotonic = true)
+    val wallNow by rememberVisibleClock()
+    val fresh = completed && scanTime > 0L && wallNow - scanTime in 0L..300000L
+    val reliable = fresh && !scanning && scanError == null && permissionState.allPermissionsGranted
+    val freshNetworks = remember(networks,elapsed) { networks.filter { com.langhost.data.wifiObservationAge(it.observedElapsedMs,elapsed)?.let { age -> age <= 300000 } == true } }
+    val advice = remember(freshNetworks, network.channel) { ChannelAnalyzer.analyze(freshNetworks, network.channel) }
+    val samples by repo.wifiSignalSamples.collectAsStateWithLifecycle()
+    val trustedScope = com.langhost.data.trustedHistoryScope(network)
+    val recommendations = com.langhost.data.wifiRecommendations(freshNetworks,network.bssid, samples.filter { it.scope == trustedScope && it.bssid.equals(network.bssid,true) && elapsed-it.elapsedMs in 0..1800000 },reliable)
 
     fun scan() {
+        if (scanning) return
         scanError = null
         if (!permissionState.allPermissionsGranted) {
             permissionState.launchMultiplePermissionRequest()
             return
         }
+        scanning = true
         scope.launch {
-            scanning = true
             try {
                 repo.scanNearbyNetworks()
-                if (repo.nearbyScanTime.value == 0L) scanError = "Android не обновил данные. Текущая оценка может быть устаревшей."
+                if (!repo.nearbyScanCompleted.value || repo.nearbyScanTime.value == 0L) scanError = "Android не обновил данные. Текущая оценка может быть устаревшей."
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: SecurityException) {
@@ -93,14 +112,17 @@ fun ChannelAnalyzerScreen(onBack: () -> Unit) {
         SpectrumBand.GHZ_5 -> advice.band5
         SpectrumBand.GHZ_6 -> advice.band6
     }
-    val best = when (selectedBand) {
+    val bandNetworks = freshNetworks.filter { it.frequencyMhz in when(selectedBand) { SpectrumBand.GHZ_24 -> 2400..2500; SpectrumBand.GHZ_5 -> 4900..5899; SpectrumBand.GHZ_6 -> 5900..7200 } }
+    val current = bandNetworks.singleOrNull { it.bssid.equals(network.bssid,true) }?.channel ?: -1
+    val usable = reliable && bandNetworks.isNotEmpty()
+    val candidate = when (selectedBand) {
         SpectrumBand.GHZ_24 -> advice.best24
         SpectrumBand.GHZ_5 -> advice.best5
         SpectrumBand.GHZ_6 -> advice.best6
     }
+    val best = candidate.takeIf { usable }
     val visibleLoads = loads.filter { it.networkCount > 0 || it.channel == best }.sortedBy { it.channel }
     val lastScan = if (scanTime > 0L) SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(scanTime)) else "нет данных"
-    val fresh = scanTime > 0L && System.currentTimeMillis() >= scanTime && System.currentTimeMillis() - scanTime <= 5 * 60 * 1000L
 
     Scaffold(
         topBar = {
@@ -119,7 +141,7 @@ fun ChannelAnalyzerScreen(onBack: () -> Unit) {
         containerColor = Background
     ) { padding ->
         BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
-            val wide = maxWidth >= 840.dp
+            val wide = maxWidth >= 680.dp
             if (wide) {
                 Row(
                     Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp),
@@ -128,11 +150,12 @@ fun ChannelAnalyzerScreen(onBack: () -> Unit) {
                     Column(Modifier.weight(1.15f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         SpectrumIntro(network, networks.size, fresh, completed, scanning, lastScan, scanError, ::scan, !permissionState.allPermissionsGranted, { permissionState.launchMultiplePermissionRequest() })
                         BandSelector(selectedBand, { selectedBand = it })
-                        SpectrumPanel(loads, best, network.channel, selectedBand)
-                        RecommendationPanel(advice.recommendation, best, selectedBand, networks.size, completed)
+                        SpectrumPanel(loads, best, current, selectedBand, bandNetworks, network.bssid)
+                        RecommendationPanel("Кандидат имеет минимальную оценку перекрытия в выбранном диапазоне.", best, selectedBand, bandNetworks.size, usable)
+                        SmartWifiPanel(recommendations)
                     }
-                    Column(Modifier.weight(0.85f).fillMaxHeight()) {
-                        ChannelInventory(visibleLoads, best, network.channel, selectedBand, Modifier.fillMaxSize())
+                    Column(Modifier.weight(0.85f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                        ChannelInventory(visibleLoads, best, current, selectedBand, Modifier.fillMaxSize())
                     }
                 }
             } else {
@@ -142,9 +165,10 @@ fun ChannelAnalyzerScreen(onBack: () -> Unit) {
                 ) {
                     SpectrumIntro(network, networks.size, fresh, completed, scanning, lastScan, scanError, ::scan, !permissionState.allPermissionsGranted, { permissionState.launchMultiplePermissionRequest() })
                     BandSelector(selectedBand, { selectedBand = it })
-                    SpectrumPanel(loads, best, network.channel, selectedBand)
-                    RecommendationPanel(advice.recommendation, best, selectedBand, networks.size, completed)
-                    ChannelInventory(visibleLoads, best, network.channel, selectedBand)
+                    SpectrumPanel(loads, best, current, selectedBand, bandNetworks, network.bssid)
+                    RecommendationPanel("Кандидат имеет минимальную оценку перекрытия в выбранном диапазоне.", best, selectedBand, bandNetworks.size, usable)
+                        SmartWifiPanel(recommendations)
+                    ChannelInventory(visibleLoads, best, current, selectedBand)
                 }
             }
         }
@@ -156,14 +180,14 @@ private fun SpectrumIntro(
     network: NetworkInfo, total: Int, fresh: Boolean, completed: Boolean, scanning: Boolean,
     lastScan: String, error: String?, onScan: () -> Unit, needsPermission: Boolean, onPermission: () -> Unit
 ) {
-    Surface(color = Surface, shape = RoundedCornerShape(22.dp), border = BorderStroke(1.dp, Border.copy(alpha = 0.8f))) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Surface(color = Surface, shape = CutCornerShape(16.dp), border = BorderStroke(1.dp, Border.copy(alpha = 0.8f))) {
+        Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(SurfaceElevated,Surface,Background))).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("RADIO INTELLIGENCE / CHANNEL MAP", style = MaterialTheme.typography.labelSmall, color = AccentCyan, fontWeight = FontWeight.SemiBold)
-                    Text("Загрузка радиоэфира", style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                    Text("RADIO INTELLIGENCE / CHANNEL MAP", style = MaterialTheme.typography.labelSmall, color = Primary, fontWeight = FontWeight.SemiBold)
+                    Text("Оценка перекрытия каналов", style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
                 }
-                Icon(Icons.Default.Wifi, null, tint = AccentCyan, modifier = Modifier.size(30.dp))
+                Icon(Icons.Default.Wifi, null, tint = Primary, modifier = Modifier.size(30.dp))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 Column {
@@ -186,7 +210,7 @@ private fun SpectrumIntro(
             if (scanning) {
                 LoadingState(
                     title = "Обновляем радиоэфир",
-                    description = "Собираем доступные точки доступа и пересчитываем относительную загрузку каналов."
+                    description = "Собираем доступные точки доступа и пересчитываем оценочное перекрытие каналов."
                 )
             }
             if (needsPermission) {
@@ -212,7 +236,7 @@ private fun BandSelector(selected: SpectrumBand, onSelect: (SpectrumBand) -> Uni
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SpectrumBand.entries.forEach { band ->
             FilterChip(
-                selected = selected == band, onClick = { onSelect(band) }, label = { Text(band.title) },
+                shape = CutCornerShape(8.dp), selected = selected == band, onClick = { onSelect(band) }, label = { Text(band.title) },
                 colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Primary.copy(alpha = 0.18f), selectedLabelColor = Primary, labelColor = TextSecondary)
             )
         }
@@ -220,24 +244,28 @@ private fun BandSelector(selected: SpectrumBand, onSelect: (SpectrumBand) -> Uni
 }
 
 @Composable
-private fun SpectrumPanel(loads: List<ChannelLoad>, best: Int?, current: Int, band: SpectrumBand) {
-    Surface(color = Surface, shape = RoundedCornerShape(22.dp), border = BorderStroke(1.dp, Border.copy(alpha = 0.8f))) {
+private fun SpectrumPanel(loads: List<ChannelLoad>, best: Int?, current: Int, band: SpectrumBand, networks:List<WifiNetwork>, bssid:String) {
+    Surface(color = Surface, shape = CutCornerShape(16.dp), border = BorderStroke(1.dp, Border.copy(alpha = 0.8f))) {
         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("SPECTRUM VIEW", style = MaterialTheme.typography.labelSmall, color = AccentCyan, fontWeight = FontWeight.SemiBold)
+                    Text("SPECTRUM VIEW", style = MaterialTheme.typography.labelSmall, color = Primary, fontWeight = FontWeight.SemiBold)
                     Text("Карта каналов · ${band.title}", style = MaterialTheme.typography.titleMedium, color = TextPrimary, fontWeight = FontWeight.SemiBold)
                 }
                 if (best != null) StatusPill("РЕКОМЕНДУЕМЫЙ $best", Success)
             }
-            if (loads.isEmpty()) {
+            if (networks.isEmpty()) {
                 Text("Нет данных для выбранного диапазона.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             } else {
+                FrequencyMap(networks,bssid,band)
+                Text("Частотные области · RSSI, dBm",style=MaterialTheme.typography.labelSmall,color=TextSecondary)
+                HorizontalDivider(color=Border)
+                Text("Оценка перекрытия кандидатов",style=MaterialTheme.typography.titleSmall,color=TextPrimary)
                 ChannelSpectrumChart(loads.sortedBy { it.channel }, best, current, Modifier.fillMaxWidth().height(142.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    LegendDot(Success, "Свободнее")
+                    LegendDot(Success, "Кандидат")
                     LegendDot(Primary, "Текущий")
-                    LegendDot(Danger, "Загружен")
+                    LegendDot(TextSecondary, "Другие")
                 }
                 Text("Высота столбца показывает относительную оценку пересечения с обнаруженными сетями, а не измерение реальных помех.", style = MaterialTheme.typography.bodySmall, color = TextTertiary)
             }
@@ -261,8 +289,7 @@ private fun ChannelSpectrumChart(loads: List<ChannelLoad>, best: Int?, current: 
             val color = when {
                 load.channel == best -> Success
                 load.channel == current -> Primary
-                load.networkCount >= 3 -> Danger
-                load.networkCount > 0 -> Warning
+                load.networkCount > 0 -> TextSecondary
                 else -> SurfaceHighlight
             }
             drawRoundRect(
@@ -277,9 +304,9 @@ private fun ChannelSpectrumChart(loads: List<ChannelLoad>, best: Int?, current: 
 
 @Composable
 private fun RecommendationPanel(recommendation: String, best: Int?, band: SpectrumBand, total: Int, completed: Boolean) {
-    Surface(color = SurfaceHighlight.copy(alpha = 0.38f), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, Border.copy(alpha = 0.75f))) {
+    Surface(color = SurfaceHighlight.copy(alpha = 0.38f), shape = LanGhostShapes.card, border = BorderStroke(1.dp, Border.copy(alpha = 0.75f))) {
         Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("ОЦЕНКА / NEXT ACTION", style = MaterialTheme.typography.labelSmall, color = AccentCyan, fontWeight = FontWeight.SemiBold)
+            Text("ОЦЕНКА / NEXT ACTION", style = MaterialTheme.typography.labelSmall, color = Primary, fontWeight = FontWeight.SemiBold)
             Text(if (best != null && completed) "Кандидат для настройки" else "Нужно больше данных", style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
             if (best != null && completed) {
                 Text("Канал $best · ${band.title}", style = MaterialTheme.typography.headlineSmall, color = Success, fontWeight = FontWeight.Bold)
@@ -289,7 +316,7 @@ private fun RecommendationPanel(recommendation: String, best: Int?, band: Spectr
                 else recommendation,
                 style = MaterialTheme.typography.bodyMedium, color = TextSecondary
             )
-            Text("Это оценка по видимым точкам доступа. Она не проверяет поддержку канала роутером, региональные ограничения, ширину канала и скрытые источники помех.", style = MaterialTheme.typography.bodySmall, color = TextTertiary)
+            Text("Это оценка по видимым точкам доступа. Она рассчитана для кандидатов 20 МГц и не проверяет поддержку роутером, региональные ограничения или скрытые источники помех.", style = MaterialTheme.typography.bodySmall, color = TextTertiary)
         }
     }
 }
@@ -300,12 +327,12 @@ private fun ChannelInventory(loads: List<ChannelLoad>, best: Int?, current: Int,
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column {
                 Text("Каналы диапазона", style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
-                Text("${band.title} · занятые и рекомендованный", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                Text("${band.title} · наблюдаемые и кандидат", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             }
             Text("${loads.size}", style = TechnicalTypography, color = TextTertiary)
         }
         if (loads.isEmpty()) {
-            Surface(color = Surface, shape = RoundedCornerShape(16.dp)) {
+            Surface(color = Surface, shape = LanGhostShapes.card) {
                 Text("Пока нет данных по каналам. Выполните сканирование.", modifier = Modifier.padding(18.dp), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
             }
         } else {
@@ -322,7 +349,7 @@ private fun ChannelInventory(loads: List<ChannelLoad>, best: Int?, current: Int,
 private fun ChannelLoadRow(load: ChannelLoad, best: Boolean, current: Boolean) {
     Surface(
         color = when { best -> Success.copy(alpha = 0.10f); current -> Primary.copy(alpha = 0.10f); else -> Surface },
-        shape = RoundedCornerShape(15.dp),
+        shape = LanGhostShapes.card,
         border = BorderStroke(1.dp, when { best -> Success.copy(alpha = 0.45f); current -> Primary.copy(alpha = 0.45f); else -> Border.copy(alpha = 0.7f) })
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -330,19 +357,19 @@ private fun ChannelLoadRow(load: ChannelLoad, best: Boolean, current: Boolean) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Канал ${load.channel}", style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.SemiBold)
                     Text(
-                        when { best -> "Наименьшая оценка загрузки"; current -> "Используется сейчас"; else -> "${load.networkCount} пересекающихся сетей" },
+                        when { best -> "Минимальное оценочное перекрытие"; current -> "Используется сейчас"; else -> "${load.networkCount} пересекающихся сетей" },
                         style = MaterialTheme.typography.labelSmall, color = TextSecondary
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("${load.networkCount}", style = MaterialTheme.typography.titleMedium, color = if (load.networkCount == 0) Success else TextPrimary, fontWeight = FontWeight.SemiBold)
+                    Text("${load.networkCount}", style = MaterialTheme.typography.titleMedium, color = TextPrimary, fontWeight = FontWeight.SemiBold)
                     Text("сетей", style = MaterialTheme.typography.labelSmall, color = TextTertiary)
                 }
             }
             LinearProgressIndicator(
                 progress = { (load.score / 600f).coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(4.dp)),
-                color = when { best -> Success; load.networkCount >= 3 -> Danger; load.networkCount > 0 -> Warning; else -> SurfaceHighlight },
+                color = when { best -> Success; load.networkCount > 0 -> TextSecondary; else -> SurfaceHighlight },
                 trackColor = SurfaceVariant
             )
             if (load.networkCount > 0) Text("Сильнейшая точка: ${load.strongestDbm} dBm · оценка ${load.score}", style = MaterialTheme.typography.labelSmall, color = TextTertiary)
@@ -363,4 +390,62 @@ private fun LegendDot(color: Color, label: String) {
         Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(color))
         Text(label, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
     }
+}
+
+@Composable
+private fun SmartWifiPanel(recommendations: List<com.langhost.data.WifiRecommendation>) {
+    Surface(color = Surface,shape = LanGhostShapes.card,border = BorderStroke(1.dp,Border)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Рекомендации по Wi-Fi",style = MaterialTheme.typography.titleMedium,color = TextPrimary)
+            recommendations.forEach { recommendation ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(recommendation.title,color = if(recommendation.review) Warning else TextPrimary,fontWeight = FontWeight.SemiBold)
+                    Text(recommendation.evidence,style = MaterialTheme.typography.bodySmall,color = TextSecondary)
+                    Text(recommendation.action,style = MaterialTheme.typography.bodySmall,color = TextPrimary)
+                }
+            }
+            Text("Настройки роутера не изменяются автоматически. Оценка не измеряет эфирное время, шум или скорость.",style = MaterialTheme.typography.bodySmall,color = TextTertiary)
+        }
+    }
+}
+
+@Composable
+private fun FrequencyMap(networks:List<WifiNetwork>, bssid:String, band:SpectrumBand) {
+    val bounds=when(band) {
+        SpectrumBand.GHZ_24 -> 2400 to 2500
+        SpectrumBand.GHZ_5 -> 4900 to 5900
+        SpectrumBand.GHZ_6 -> 5900 to 7200
+    }
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.height(180.dp),verticalArrangement=Arrangement.SpaceBetween) {
+            listOf("-20","-40","-60","-80","-100").forEach { Text(it,style=MaterialTheme.typography.labelSmall,color=TextSecondary) }
+        }
+        Canvas(Modifier.weight(1f).height(180.dp)) {
+            fun x(mhz:Float)=(mhz-bounds.first)/(bounds.second-bounds.first)*size.width
+            for(i in 0..4) {
+                val y=size.height*i/4
+                drawLine(GridLine,Offset(0f,y),Offset(size.width,y),1.dp.toPx())
+                val vx=size.width*i/4
+                drawLine(GridLine,Offset(vx,0f),Offset(vx,size.height),1.dp.toPx())
+            }
+            clipRect {
+                networks.sortedBy { it.bssid.equals(bssid,true) }.forEach { ap ->
+                    val own=bssid.isNotBlank() && ap.bssid.equals(bssid,true)
+                    val color=if(own) Primary else AccentCyan
+                    val top=(-ap.signalDbm-20).coerceIn(0,80)/80f*size.height
+                    spectrumSegments(ap).forEach { (center,width) ->
+                        val left=x(center-width/2f)
+                        val right=x(center+width/2f)
+                        val rect=Size(right-left,(size.height-top).coerceAtLeast(1f))
+                        drawRect(color.copy(alpha=if(own) .22f else .08f),Offset(left,top),rect)
+                        drawRect(color.copy(alpha=if(own) 1f else .45f),Offset(left,top),rect,style=Stroke(if(own) 2.dp.toPx() else 1.dp.toPx()))
+                    }
+                }
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(start=28.dp),horizontalArrangement=Arrangement.SpaceBetween) {
+        listOf(bounds.first,(bounds.first+bounds.second)/2,bounds.second).forEach { Text("$it",style=TechnicalTypography,color=TextSecondary) }
+    }
+    Text("МГц · розовый — текущая точка, голубой — соседние. Прямоугольники показывают оценочную ширину, не измеренный спектр.",style=MaterialTheme.typography.bodySmall,color=TextSecondary)
 }

@@ -1,0 +1,6 @@
+# IEEE MAC registry
+Official public CSVs: https://standards.ieee.org/products-programs/regauth/
+MA-L, MA-M, MA-S only; IAB and CID are not imported. Debian's ieee-data copyright notice records the IEEE statement that the public OUI listing has no distribution restriction: https://sources.debian.org/src/ieee-data/20240722/debian/copyright
+No organization street addresses are retained. The application reads a bundled TSV locally, never sends scanned MAC addresses to a remote lookup API. Locally administered MACs cannot reliably identify an organization; the registrant can be an adapter supplier rather than a product vendor.
+
+Run `python3 tools/import_ieee_registry.py` before a local APK build. Alternatively provide reviewed CSV files named MA-L.csv, MA-M.csv, MA-S.csv via `--input-dir`. The APK workflows generate the assets and retain TSV and JSON provenance. A local debug build without generated assets uses the small legacy map. Fast CI tests the importer using fixtures, not upstream availability. Before publishing a release verify complete data, manifest checksums, asset inclusion, and signing. Retain the generated data and provenance for reproducibility; the upstream lists are mutable.

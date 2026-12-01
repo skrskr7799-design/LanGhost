@@ -36,18 +36,18 @@ class PingHistoryStore(private val context: Context) {
         const val HISTORY_RETENTION_MS = 30L * 24 * 60 * 60 * 1000
     }
 
-    private fun key(ip: String) = stringPreferencesKey("ping_${ip.replace('.', '_')}")
+    private fun key(historyId: String) = stringPreferencesKey("ping_v2_$historyId")
 
-    fun historyFlow(ip: String): Flow<List<PingSample>> = context.pingDataStore.data.map { prefs ->
+    fun historyFlow(historyId: String): Flow<List<PingSample>> = context.pingDataStore.data.map { prefs ->
         val cutoff = System.currentTimeMillis() - HISTORY_RETENTION_MS
-        parse(prefs[key(ip)]).filter { it.timestamp >= cutoff }
+        parse(prefs[key(historyId)]).filter { it.timestamp >= cutoff }
     }
 
-    suspend fun addSample(ip: String, latencyMs: Long?) {
+    suspend fun addSample(historyId: String, latencyMs: Long?) {
         context.pingDataStore.edit { prefs ->
             val now = System.currentTimeMillis()
             val cutoff = now - HISTORY_RETENTION_MS
-            val currentKey = key(ip)
+            val currentKey = key(historyId)
             val current = parse(prefs[currentKey]).filter { it.timestamp >= cutoff }.toMutableList()
             current.add(PingSample(now, latencyMs))
             prefs[currentKey] = serialize(current.takeLast(MAX_SAMPLES_PER_IP))
@@ -81,9 +81,9 @@ class PingHistoryStore(private val context: Context) {
         }
     }
 
-    suspend fun getStats(ip: String): PingStats {
+    suspend fun getStats(historyId: String): PingStats {
         val samples = try {
-            historyFlow(ip).first()
+            historyFlow(historyId).first()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

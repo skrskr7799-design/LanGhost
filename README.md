@@ -29,11 +29,12 @@ LanGhost is a personal network-inspection tool for Android. It helps you discove
 - Optional periodic device monitoring through WorkManager, with optional new-device notifications.
 - Home-screen scan widget.
 - TXT/CSV device exports and shareable network summaries.
-- Optional biometric/device-credential app lock.\n- Optional presentation masking for IP, MAC and BSSID identifiers across the interface, clipboard and shared exports/reports.
+- Optional biometric/device-credential app lock.
+- Optional presentation masking for IP, MAC and BSSID identifiers across the interface, clipboard and shared exports/reports.
 
 ## Important limitations
 
-- Host discovery currently targets IPv4. IPv6 host discovery is not implemented.
+- IPv4 discovery is bounded; IPv6 discovery is limited to observed endpoints, not exhaustive subnet enumeration.
 - Discovery is bounded for time and resource use. Large subnets may be truncated; the app reports coverage rather than implying a complete scan.
 - Android may redact network identifiers or throttle nearby Wi-Fi scans. Results vary by Android version, permissions, device hardware and router configuration.
 - A successful TCP connection confirms that a port accepted a connection at scan time; it does not prove which application protocol is running. Port-based service names are hints, not protocol fingerprints.
@@ -75,13 +76,13 @@ Run the local verification tasks:
 ./gradlew :app:assembleDebug :app:assembleRelease
 ```
 
-GitHub Actions runs Android Lint, unit tests, and Debug/Release APK builds on pushes to the main, work and audit branches, and on pull requests. APKs are retained as workflow artifacts. A GitHub Release is published only when a version tag matching `v*` is pushed.
+GitHub Actions runs Android Lint and unit tests on pushes and pull requests. APK builds are manual. The Release APK workflow signs and verifies the APK and uploads it as an artifact; publication requires separate approval.
 
 ## Project status
 
-The `main` branch contains the completed network-engine, security-evidence, data-architecture and broad UI redesign work merged through PR #1. Phase 5 final-polish implementation is complete on PR #2: shared accessibility semantics, clear recoverable operation feedback and documentation reconciliation are in place.
+LanGhost 1.0.0 Ghost Pink Edition is being prepared for standalone release. External agent integration is deferred until physical-device acceptance.
 
-Automated CI verifies Android Lint, unit tests and Debug/Release APK builds. It does not replace hands-on validation on real Android devices and networks. TalkBack, system font scaling, touch targets, visual review across phone/tablet/landscape, Android permission behavior, Wi-Fi scan throttling, ARP visibility, VPN/multi-network behavior and biometric lifecycle checks remain explicit device-validation work in `docs/AUDIT_PLAN.md`.
+Automated CI verifies Android Lint and unit tests; manual workflows build APKs. It does not replace hands-on validation on real Android devices and networks. Physical-device validation remains open, including ARP visibility, Android permission behavior, router isolation, VPN/multi-network behavior, Wi-Fi scan throttling, TalkBack, font scaling, touch targets and phone/tablet/landscape review.
 
 ## App stack
 

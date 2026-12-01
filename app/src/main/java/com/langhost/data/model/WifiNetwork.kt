@@ -7,7 +7,16 @@ data class WifiNetwork(
     val frequencyMhz: Int,
     val channel: Int,
     val security: String,
-    val isCurrent: Boolean = false
+    val isCurrent: Boolean = false,
+    val channelWidthMhz: Int? = null,
+    val centerFrequency0Mhz: Int? = null,
+    val centerFrequency1Mhz: Int? = null,
+    val nonContiguous80: Boolean = false,
+    val observedElapsedMs: Long? = null,
+    val wifiStandard: Int? = null,
+    val protectedManagementFramesRequired: Boolean = false,
+    val protectedManagementFramesCapable: Boolean = false,
+    val wpsAdvertised: Boolean = false
 ) {
     val frequencyBand: String
         get() = when {

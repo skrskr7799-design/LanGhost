@@ -1,12 +1,15 @@
 package com.langhost.data
 
 import android.content.Context
+import androidx.work.Constraints
+import androidx.work.NetworkType
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
 
@@ -25,22 +28,19 @@ class WatchWorker(
             }
 
             val repository = NetworkRepository.getInstance(applicationContext)
-            val knownBefore = repository.getKnownIds()
+            val result = repository.scanDevices() ?: return Result.success()
 
-            repository.scanDevices()
-
-            val after = repository.devices.value.filter { it.isOnline }
-            val newDevices = after.filter {
-                it.stableId !in knownBefore && !it.isLocalDevice && !it.isGateway
-            }
-
-            if (settings.notifyNewDevices && newDevices.isNotEmpty() && knownBefore.isNotEmpty()) {
+            val latest = appSettings.settingsFlow.first()
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (latest.watchModeEnabled && latest.notifyNewDevices && result.newConfirmedDevices.isNotEmpty()) {
                 NotificationHelper.notifyNewDevices(applicationContext)
             }
 
             Result.success()
         } catch (cancelled: CancellationException) {
-            throw cancelled
+            // Cancellation from the worker framework must still propagate.
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            return Result.success()
         } catch (_: Exception) {
             AppLog.warning(AppLog.Component.WATCH_WORKER, AppLog.Event.BACKGROUND_SCAN_RETRY)
             Result.retry()
@@ -52,6 +52,7 @@ class WatchWorker(
 
         fun start(context: Context) {
             val request = PeriodicWorkRequestBuilder<WatchWorker>(15, TimeUnit.MINUTES)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 WORK_NAME,

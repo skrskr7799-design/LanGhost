@@ -1,6 +1,9 @@
 package com.langhost.data
 
+import com.langhost.data.model.DeviceTypeClassifier
 import com.langhost.data.model.Device
+import com.langhost.data.model.DiscoveryEvidence
+import com.langhost.data.model.ProtocolEvidence
 
 /**
  * Builds a complete network-scoped device snapshot from discovery evidence and cached state.
@@ -19,9 +22,16 @@ internal class DeviceEnrichmentEngine(
         legacyNetworkScope: String,
         localIp: String,
         gateway: String,
+        hasTcpResponse: Boolean = false,
+        hasNsdServiceObservation: Boolean = false,
+        hasSsdpObservation: Boolean = false,
+        hasHostReachabilityProbe: Boolean = false,
+        protocolEvidence: List<ProtocolEvidence> = emptyList(),
+        replaceProtocolEvidence: Boolean = false,
         existing: Device?,
         existingByStableId: Device?,
-        now: Long
+        now: Long,
+        allowPersistentIdentity: Boolean = true
     ): Device {
         val macFinal = mac
         val randomMac = Device.isRandomMacAddress(macFinal)
@@ -40,8 +50,27 @@ internal class DeviceEnrichmentEngine(
         } else {
             emptyList()
         }
-        val saved = loadCustomization(stableId, legacyIds)
-        val previous = existingByStableId ?: existing
+        val durable = macFinal.isNotBlank() && allowPersistentIdentity
+        val saved = if (durable) loadCustomization(stableId, legacyIds) else DeviceCustomization()
+        // IP equality alone does not establish physical identity.
+        val previous = listOfNotNull(existingByStableId, existing)
+            .firstOrNull { macFinal.isNotBlank() && it.networkScope == networkScope && it.stableId == stableId }
+        // Endpoint-specific evidence cannot follow a device to a different address.
+        val previousEndpoint = previous?.takeIf { it.ip == ip }
+        val evidence = when {
+            ip == localIp -> DiscoveryEvidence.LOCAL_INTERFACE
+            hasTcpResponse -> DiscoveryEvidence.TCP_RESPONSE
+            hasNsdServiceObservation -> DiscoveryEvidence.NSD_SERVICE_OBSERVATION
+            hasSsdpObservation -> DiscoveryEvidence.SSDP_RESPONSE_OBSERVATION
+            hasHostReachabilityProbe -> DiscoveryEvidence.HOST_REACHABILITY_PROBE
+            ip == gateway -> DiscoveryEvidence.GATEWAY_CONFIGURATION
+            macFinal.isNotBlank() -> DiscoveryEvidence.ARP_OBSERVATION
+            else -> DiscoveryEvidence.UNKNOWN
+        }
+        val lastConfirmedOnline = when {
+            ip == localIp || hasTcpResponse || hasNsdServiceObservation || hasSsdpObservation || hasHostReachabilityProbe -> now
+            else -> previousEndpoint?.lastConfirmedOnline ?: 0L
+        }
         val firstSeen = when {
             saved.firstSeen > 0 -> saved.firstSeen
             previous != null && previous.firstSeen > 0 -> previous.firstSeen
@@ -51,7 +80,18 @@ internal class DeviceEnrichmentEngine(
         // Do not use reverse DNS in the scan hot path; bounded NetBIOS + cached fallback only.
         val hostname = resolveHostname(ip).ifBlank { previous?.hostname.orEmpty() }
         val vendor = if (randomMac) "Random MAC" else lookupVendor(macFinal)
-        val ports = previous?.openPorts.orEmpty()
+        val ports = previousEndpoint?.openPorts.orEmpty()
+        val httpFingerprint = previousEndpoint?.httpFingerprint.orEmpty()
+        val currentProtocolEvidence = (if (replaceProtocolEvidence) protocolEvidence else previousEndpoint?.protocolEvidence.orEmpty() + protocolEvidence)
+            .distinct().take(MAX_PROTOCOL_EVIDENCE)
+        val classification = DeviceTypeClassifier.classify(
+            hostname = hostname,
+            vendor = vendor.ifBlank { previous?.vendor.orEmpty() },
+            ports = ports,
+            isGateway = ip == gateway,
+            httpFingerprint = httpFingerprint,
+            protocolEvidence = currentProtocolEvidence
+        )
         return Device(
             ip = ip,
             mac = macFinal,
@@ -61,21 +101,29 @@ internal class DeviceEnrichmentEngine(
             isGateway = ip == gateway,
             firstSeen = firstSeen,
             lastSeen = now,
+            lastConfirmedOnline = lastConfirmedOnline,
+            discoveryEvidence = evidence,
             openPorts = ports,
-            portsScannedAt = previous?.portsScannedAt ?: 0L,
-            osGuess = previous?.osGuess ?: Device.guessOs(ports, vendor, hostname),
-            nickname = saved.nickname.ifBlank { previous?.nickname.orEmpty() },
-            notes = saved.notes.ifBlank { previous?.notes.orEmpty() },
-            isFavorite = saved.isFavorite || (previous?.isFavorite == true),
-            isWatched = saved.isWatched || (previous?.isWatched == true),
+            portsScannedAt = previousEndpoint?.portsScannedAt ?: 0L,
+            osGuess = Device.guessOs(ports, vendor, hostname, httpFingerprint, currentProtocolEvidence),
+            nickname = if (durable) saved.nickname else "",
+            notes = if (durable) saved.notes else "",
+            isFavorite = durable && saved.isFavorite,
+            isWatched = durable && saved.isWatched,
             networkBssid = bssid,
             networkScope = networkScope,
-            deviceType = Device.guessType(ports, vendor, hostname, ip == gateway),
-            httpFingerprint = previous?.httpFingerprint.orEmpty(),
+            deviceType = classification.type,
+            typeConfidence = classification.confidence,
+            typeEvidence = classification.signals,
+            httpFingerprint = httpFingerprint,
+            protocolEvidence = currentProtocolEvidence,
             isRandomMac = randomMac,
             tags = previous?.tags.orEmpty(),
-            auditedPorts = previous?.auditedPorts.orEmpty(),
-            auditedPortResults = previous?.auditedPortResults.orEmpty()
+            auditedPorts = previousEndpoint?.auditedPorts.orEmpty(),
+            auditedPortResults = previousEndpoint?.auditedPortResults.orEmpty()
         )
     }
+
+    private companion object { const val MAX_PROTOCOL_EVIDENCE = 32 }
+
 }

@@ -5,6 +5,12 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -20,13 +26,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.langhost.data.WakeOnLan
+import com.langhost.data.NetworkRepository
+import com.langhost.data.canPersistDeviceIdentity
 import com.langhost.data.AppSettings
 import com.langhost.data.AppSettingsData
 import com.langhost.data.PrivacyFormatter
 import com.langhost.data.WolProfile
 import com.langhost.data.WolProfiles
 import com.langhost.data.model.DeviceType
+import com.langhost.data.model.ProtocolEvidence
+import com.langhost.data.model.ProtocolEvidenceSource
 import com.langhost.ui.theme.*
 import com.langhost.ui.components.ContentPanel
 import com.langhost.ui.components.ErrorState
@@ -47,7 +56,7 @@ fun DeviceDetailScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsState(initial = AppSettingsData())
+    val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsState(initial = AppSettingsData(maskNetworkIdentifiers = true))
     val scope = rememberCoroutineScope()
     val viewModel: DeviceDetailViewModel = viewModel(
         key = deviceIp,
@@ -64,6 +73,8 @@ fun DeviceDetailScreen(
 
     val state by viewModel.uiState.collectAsState()
     val device = state.device
+    val canCustomize = device?.let(::canPersistDeviceIdentity) == true
+    val repository = remember(context) { NetworkRepository.getInstance(context) }
     var wolSending by remember { mutableStateOf(false) }
 
     fun copyToClipboard(label: String, value: String) {
@@ -87,7 +98,10 @@ fun DeviceDetailScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(device?.displayName ?: deviceIp, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Column {
+                        Text("Профиль устройства",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        Text("DEVICE DOSSIER",style=MaterialTheme.typography.labelSmall,color=Primary)
+                    }
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -95,10 +109,10 @@ fun DeviceDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { viewModel.toggleFavorite() }) {
+                    IconButton(onClick = { viewModel.toggleFavorite() }, enabled = canCustomize && !state.isSaving) {
                         Icon(if (state.isFavorite) Icons.Default.Star else Icons.Default.StarBorder, "Избранное", tint = if (state.isFavorite) Secondary else TextPrimary)
                     }
-                    IconButton(onClick = { viewModel.toggleWatched() }) {
+                    IconButton(onClick = { viewModel.toggleWatched() }, enabled = canCustomize && !state.isSaving) {
                         Icon(if (state.isWatched) Icons.Default.Visibility else Icons.Default.VisibilityOff, "Наблюдение", tint = if (state.isWatched) Primary else TextPrimary)
                     }
                 },
@@ -114,8 +128,10 @@ fun DeviceDetailScreen(
             return@Scaffold
         }
 
+        BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
+        val wide=maxWidth>=680.dp
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             state.saveError?.let { message ->
@@ -125,31 +141,32 @@ fun DeviceDetailScreen(
                     onRetry = { viewModel.saveCustomization() }
                 )
             }
-            ContentPanel {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            androidx.compose.material3.Surface(shape=CutCornerShape(16.dp),color=Surface,border=BorderStroke(1.dp,Border)) {
+                Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(SurfaceElevated,Surface,Background))).padding(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         androidx.compose.material3.Surface(
-                            color = if (device.isOnline) AccentCyan.copy(alpha = 0.12f) else SurfaceElevated,
+                            color = if (device.isOnline) Primary.copy(alpha = 0.12f) else SurfaceElevated,
                             shape = LanGhostShapes.card
                         ) {
                             Box(modifier = Modifier.size(58.dp), contentAlignment = Alignment.Center) {
-                                Icon(deviceTypeIcon(device.deviceType), contentDescription = null, tint = if (device.isOnline) AccentCyan else TextSecondary, modifier = Modifier.size(29.dp))
+                                Icon(deviceTypeIcon(device.deviceType), contentDescription = null, tint = if (device.isOnline) Primary else TextSecondary, modifier = Modifier.size(29.dp))
                             }
                         }
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(device.displayName, style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                            Text(PrivacyFormatter.deviceName(device, appSettings.maskNetworkIdentifiers), style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
                             Text(device.vendor.ifBlank { typeLabel(device.deviceType) }, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
-                        IconButton(onClick = { viewModel.toggleFavorite() }) {
+                        IconButton(onClick = { viewModel.toggleFavorite() }, enabled = canCustomize && !state.isSaving) {
                             Icon(if (state.isFavorite) Icons.Default.Star else Icons.Default.StarBorder, contentDescription = "Избранное", tint = if (state.isFavorite) Secondary else TextSecondary)
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        StatusBadge(if (device.isOnline) "Онлайн" else "Оффлайн", if (device.isOnline) StatusTone.Success else StatusTone.Neutral)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        StatusBadge(if (device.isOnline) "Подтверждено" else "Не подтверждено", if (device.isOnline) StatusTone.Success else StatusTone.Neutral)
                         if (device.isGateway) StatusBadge("Шлюз", StatusTone.Info)
                         if (device.isLocalDevice) StatusBadge("Это устройство", StatusTone.Warning)
                         if (state.isWatched) StatusBadge("Наблюдение", StatusTone.Info)
                     }
+                    Text("Последнее подтверждение · "+formatTime(device.lastConfirmedOnline),style=MaterialTheme.typography.labelSmall,color=TextSecondary)
                     HorizontalDivider(color = Divider)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -173,21 +190,34 @@ fun DeviceDetailScreen(
                     }
                 }
             }
+            val identity: @Composable () -> Unit = {
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Surface), shape = LanGhostShapes.card, border = androidx.compose.foundation.BorderStroke(1.dp, Border.copy(alpha = 0.72f))) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Информация об устройстве", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                     HorizontalDivider(color = Divider)
-                    CopyableInfoRow("IP-адрес", PrivacyFormatter.ip(device.ip, appSettings.maskNetworkIdentifiers)) { copyToClipboard("IP", device.ip) }
-                    CopyableInfoRow("MAC-адрес", PrivacyFormatter.mac(device.mac.ifBlank { "—" }, appSettings.maskNetworkIdentifiers)) {
-                        if (device.mac.isNotBlank()) copyToClipboard("MAC", device.mac)
-                    }
-                    InfoRow("Имя хоста", device.hostname.ifBlank { "—" })
-                    InfoRow("Производитель", device.vendor.ifBlank { "Неизвестно" })
+                    InfoRow("Имя хоста", if(appSettings.maskNetworkIdentifiers) "Скрыто" else device.hostname.ifBlank { "—" })
+                    InfoRow("Владелец MAC-префикса", device.vendor.takeUnless { it == "Random MAC" }.orEmpty().ifBlank { "Неизвестно" })
+                    if (device.virtualHardwareHint.isNotBlank()) InfoRow("Признак виртуального адаптера", device.virtualHardwareHint)
                     InfoRow("Тип", typeLabel(device.deviceType))
-                    InfoRow("ОС (предположение)", device.osGuess.ifBlank { "Неизвестно" })
-                    InfoRow("Статус", if (device.isOnline) "Онлайн" else "Оффлайн")
-                    if (device.isRandomMac) InfoRow("MAC", "Рандомизированный")
-                    if (device.httpFingerprint.isNotBlank()) InfoRow("HTTP", device.httpFingerprint)
+                    InfoRow(
+                        "Уверенность определения",
+                        if (device.typeConfidence > 0) "${device.typeConfidence}/100 · эвристика" else "Недостаточно данных"
+                    )
+                    if (device.typeEvidence.isNotEmpty()) {
+                        InfoRow("Основание", device.typeEvidence.joinToString(" · ") { typeEvidenceLabel(it) })
+                    }
+                    InfoRow("ОС (предположение)", device.osGuess.takeUnless { it == "Unknown" }.orEmpty().ifBlank { "Неизвестно" })
+                    if (device.platformEvidence.isNotEmpty()) InfoRow("Основание ОС", device.platformEvidence.joinToString(" · ") { typeEvidenceLabel(it) })
+                    InfoRow("Статус", if (device.isOnline) "Подтверждено" else "Не подтверждено")
+                    if (device.isRandomMac) InfoRow("MAC", "Локально назначенный (возможна рандомизация)")
+                    if (!appSettings.maskNetworkIdentifiers && device.httpFingerprint.isNotBlank()) InfoRow("HTTP", device.httpFingerprint)
+                    if (device.protocolEvidence.isNotEmpty()) {
+                        HorizontalDivider(color = Divider)
+                        Text("Протокольные признаки", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                        device.protocolEvidence.forEach { evidence ->
+                            ProtocolEvidenceInfo(evidence,appSettings.maskNetworkIdentifiers)
+                        }
+                    }
                     when {
                         device.isGateway -> InfoRow("Роль", "Шлюз / Роутер")
                         device.isLocalDevice -> InfoRow("Роль", "Это устройство")
@@ -198,9 +228,13 @@ fun DeviceDetailScreen(
                 }
             }
 
+
+            }
+            val operations: @Composable () -> Unit = {
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Surface), shape = LanGhostShapes.card) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Быстрые действия", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                    Text("Открытие внешних приложений. Доступность служб не гарантируется.",style=MaterialTheme.typography.bodySmall,color=TextSecondary)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(onClick = { QuickActions.openHttpAdmin(context, device) }, modifier = Modifier.weight(1f)) { Text("Админка") }
                         if (22 in device.openPorts || device.openPorts.isEmpty()) {
@@ -213,7 +247,17 @@ fun DeviceDetailScreen(
                 }
             }
 
-            PingHistorySection(ip = device.ip)
+
+            }
+            if(wide) {
+                Row(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.Top) {
+                    Column(Modifier.weight(1.2f)) { identity() }
+                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(12.dp)) { operations() }
+                }
+            } else { identity(); operations() }
+
+            key(device.stableId, device.ip, device.networkBssid) { PingHistorySection(device = device) }
+            com.langhost.ui.components.DeviceHistoryPanel(device, repository, appSettings.maskNetworkIdentifiers)
 
             if (device.mac.isNotBlank() && !device.isLocalDevice) {
                 Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Surface), shape = LanGhostShapes.card) {
@@ -223,8 +267,9 @@ fun DeviceDetailScreen(
                             onClick = {
                                 scope.launch {
                                     wolSending = true
-                                    val ok = WakeOnLan.send(device.mac)
-                                    wolSending = false
+                                    val ok = try {
+                                        repository.sendWakePacket(device.mac, expectedScope = device.networkScope, device = device)
+                                    } finally { wolSending = false }
                                     Toast.makeText(context, if (ok) "Magic packet отправлен" else "Не удалось отправить", Toast.LENGTH_SHORT).show()
                                 }
                             },
@@ -243,7 +288,7 @@ fun DeviceDetailScreen(
                         OutlinedButton(
                             onClick = {
                                 scope.launch {
-                                    WolProfiles(context).add(WolProfile(id = UUID.randomUUID().toString(), name = device.displayName, mac = device.mac))
+                                    WolProfiles(context).add(WolProfile(id = UUID.randomUUID().toString(), name = device.displayName, mac = device.mac, networkScope = device.networkScope))
                                     Toast.makeText(context, "Профиль WoL сохранён", Toast.LENGTH_SHORT).show()
                                 }
                             },
@@ -280,7 +325,8 @@ fun DeviceDetailScreen(
                     }
                     if (state.openPorts.isNotEmpty()) {
                         Text("Открытые порты (${state.openPorts.size}):", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-                        Text(state.openPorts.joinToString(", "), style = MaterialTheme.typography.bodyLarge, color = Success, fontWeight = FontWeight.Medium)
+                        Text(state.openPorts.joinToString("  ·  "), style = TechnicalTypography, color = Primary, fontWeight = FontWeight.Medium)
+                        Text("Наблюдения TCP, не оценка уязвимости",style=MaterialTheme.typography.labelSmall,color=TextSecondary)
                     } else if (state.hasScannedPorts && state.portScanError == null && !state.isScanningPorts) {
                         Text("Открытые TCP-порты не обнаружены в проверенном наборе.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     } else if (!state.isScanningPorts && state.portScanError == null) {
@@ -292,21 +338,52 @@ fun DeviceDetailScreen(
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Surface), shape = LanGhostShapes.card) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Персонализация", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                    if (!canCustomize) Text("Для постоянных заметок и избранного требуется MAC и идентифицированная точка доступа. Старые записи не удалены.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     OutlinedTextField(
-                        value = state.nickname, onValueChange = { viewModel.updateNickname(it) },
-                        label = { Text("Кличка") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        enabled = canCustomize && !state.isSaving, value = state.nickname, onValueChange = { viewModel.updateNickname(it) },
+                        label = { Text("Имя устройства") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Primary, unfocusedBorderColor = Border, focusedLabelColor = Primary, cursorColor = Primary)
                     )
                     OutlinedTextField(
-                        value = state.notes, onValueChange = { viewModel.updateNotes(it) },
+                        enabled = canCustomize && !state.isSaving, value = state.notes, onValueChange = { viewModel.updateNotes(it) },
                         label = { Text("Заметки") }, modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp),
                         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Primary, unfocusedBorderColor = Border, focusedLabelColor = Primary, cursorColor = Primary)
                     )
-                    Button(onClick = { viewModel.saveCustomization() }, enabled = !state.isSaving, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Primary)) {
+                    Button(onClick = { viewModel.saveCustomization() }, enabled = canCustomize && !state.isSaving, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Primary)) {
                         Text(if (state.isSaving) "Сохранение..." else "Сохранить")
                     }
                 }
             }
+        }
+        }
+    }
+}
+
+@Composable
+private fun ProtocolEvidenceInfo(evidence: ProtocolEvidence, mask: Boolean) {
+    val source = when (evidence.source) {
+        ProtocolEvidenceSource.DNS_SD -> "DNS-SD / mDNS"
+        ProtocolEvidenceSource.SSDP -> "SSDP / UPnP"
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(source, style = MaterialTheme.typography.labelMedium, color = Primary)
+        val primary = evidence.friendlyName.ifBlank { evidence.serviceName }
+            .ifBlank { evidence.deviceType }
+        if (!mask && primary.isNotBlank()) {
+            Text(primary, style = MaterialTheme.typography.bodyMedium, color = TextPrimary, fontWeight = FontWeight.Medium)
+        }
+        val details = listOf(
+            evidence.serviceType.takeIf { it.isNotBlank() }?.let { "Сервис: $it" },
+            evidence.deviceType.takeIf { it.isNotBlank() && it != primary }?.let { "Тип: $it" },
+            evidence.manufacturer.takeIf { it.isNotBlank() }?.let { "Производитель: $it" },
+            evidence.model.takeIf { it.isNotBlank() }?.let { "Модель: $it" },
+            evidence.server.takeIf { it.isNotBlank() }?.let { "Сервер: $it" }
+        ).filterNotNull()
+        if (!mask) details.forEach { detail ->
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
         }
     }
 }
@@ -329,8 +406,8 @@ private fun typeLabel(type: DeviceType) = when (type) {
 @Composable
 private fun InfoRow(label: String, value: String) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = TextPrimary, fontWeight = FontWeight.Medium)
+        Text(label, modifier=Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+        Text(value, modifier=Modifier.weight(1.2f), textAlign=TextAlign.End, style = MaterialTheme.typography.bodyMedium, color = TextPrimary, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -359,4 +436,22 @@ private fun deviceTypeIcon(type: DeviceType) = when (type) {
     DeviceType.CAMERA -> Icons.Default.Videocam
     DeviceType.IOT -> Icons.Default.Memory
     DeviceType.UNKNOWN -> Icons.Default.DevicesOther
+}
+
+
+private fun typeEvidenceLabel(signal: String): String = when {
+    signal == "gateway" -> "Шлюз сети"
+    signal.startsWith("hostname:") -> "Имя устройства"
+    signal.startsWith("vendor:") -> "MAC-префикс"
+    signal.startsWith("port:") -> "Сетевые сервисы"
+    signal.startsWith("http:") -> "HTTP-отпечаток"
+    signal.startsWith("dns-sd:") -> "DNS-SD: " + when (signal.substringAfter(':')) {
+        "print" -> "печать"; "cast" -> "Cast"; "airplay" -> "AirPlay"; "files" -> "файловый сервис"
+        "rtsp" -> "RTSP"; "ssh" -> "SSH"; "home" -> "умный дом"; else -> "сервис"
+    }
+    signal.startsWith("ssdp:") -> "UPnP: " + when (signal.substringAfter(':')) {
+        "gateway" -> "шлюз"; "renderer" -> "медиаплеер"; "media-server" -> "медиасервер"
+        "printer" -> "печать"; "camera", "camera-model" -> "камера"; "nas-model" -> "модель NAS"; else -> "устройство"
+    }
+    else -> "Сетевой признак"
 }

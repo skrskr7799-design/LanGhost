@@ -3,14 +3,22 @@ package com.langhost.data
 import com.langhost.data.model.PortAuditResult
 import com.langhost.data.model.PortAuditStatus
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.net.ConnectException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketTimeoutException
+import java.net.Inet6Address
 import java.util.concurrent.TimeUnit
 
 /**
@@ -20,32 +28,102 @@ import java.util.concurrent.TimeUnit
  */
 internal class NetworkProbeEngine(
     private val scanTimeoutMs: suspend () -> Int,
-    private val ensureCurrentNetworkScope: suspend (String) -> Unit
+    private val ensureCurrentNetworkScope: suspend (String) -> Unit,
+    private val createSocket: suspend () -> Socket = { Socket() }
 ) {
     private val portProbeSemaphore = Semaphore(PORT_SCAN_CONCURRENCY)
+    private val discoveryProbeSemaphore = Semaphore(DISCOVERY_PORT_CONCURRENCY)
 
-    suspend fun probeHost(ip: String, budgetMs: Int): Boolean = withContext(Dispatchers.IO) {
-        val portsToTry = intArrayOf(80, 443, 22, 445, 8080, 53)
-        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(budgetMs.coerceIn(100, 1_000).toLong())
+    suspend fun probeHost(
+        ip: String,
+        budgetMs: Int,
+        portsToTry: IntArray = DISCOVERY_PORTS
+    ): Boolean = probeHostDetailed(ip, budgetMs, portsToTry) == HostProbeOutcome.RESPONDED
 
-        for (port in portsToTry) {
-            currentCoroutineContext().ensureActive()
-            val remainingNanos = deadline - System.nanoTime()
-            if (remainingNanos <= 0L) break
-            val remainingMs = TimeUnit.NANOSECONDS.toMillis(remainingNanos).coerceAtLeast(1L)
-            val connectTimeout = remainingMs.coerceAtMost(200L).toInt()
-            try {
-                Socket().use { socket ->
-                    socket.connect(InetSocketAddress(ip, port), connectTimeout)
-                    return@withContext true
+    suspend fun probeHostDetailed(
+        ip: String,
+        budgetMs: Int,
+        portsToTry: IntArray = DISCOVERY_PORTS
+    ): HostProbeOutcome = withContext(Dispatchers.IO) {
+        val boundedBudgetMs = budgetMs.coerceIn(100, 1_000)
+        val connectTimeout = boundedBudgetMs.toLong().coerceAtMost(MAX_DISCOVERY_CONNECT_TIMEOUT_MS).toInt()
+
+        // Probe candidate services concurrently: a silently filtered first port must not
+        // consume the time budget before the remaining ports are attempted.
+        val positiveEvidence = AtomicBoolean(false)
+        val timedOut = AtomicBoolean(false)
+        val activeSockets = ConcurrentHashMap.newKeySet<Socket>()
+        coroutineScope {
+            portsToTry.distinct().filter { it in 1..65535 }.map { port ->
+                async(Dispatchers.IO) {
+                    discoveryProbeSemaphore.withPermit {
+                        currentCoroutineContext().ensureActive()
+                        if (positiveEvidence.get()) return@withPermit false
+                        // Queue time is not network response time. Start the bounded connect
+                        // only after admission, instead of silently skipping queued targets.
+                        val socket = createSocket()
+                        activeSockets.add(socket)
+                        var responded = false
+                        try {
+                            // A sibling may have produced positive evidence while this task was queued.
+                            if (positiveEvidence.get()) return@withPermit false
+                            socket.connect(InetSocketAddress(ip, port), connectTimeout)
+                            responded = true
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: SocketTimeoutException) {
+                            timedOut.set(true)
+                        } catch (error: ConnectException) {
+                            // Only an explicit refusal proves the remote TCP stack responded.
+                            // ConnectException can also represent routing/connectivity failures.
+                            responded = isConnectionRefused(error)
+                        } catch (_: Exception) {
+                            // Timeouts and routing failures remain unknown.
+                        } finally {
+                            activeSockets.remove(socket)
+                            runCatching { socket.close() }
+                        }
+
+                        if (responded && positiveEvidence.compareAndSet(false, true)) {
+                            // Stop slower sibling connects as soon as any port proves the host responded.
+                            activeSockets.toList().forEach { sibling ->
+                                runCatching { sibling.close() }
+                            }
+                        }
+                        responded
+                    }
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // A closed or filtered port is not evidence that the host is offline.
-            }
+            }.awaitAll()
         }
-        false
+        when {
+            positiveEvidence.get() -> HostProbeOutcome.RESPONDED
+            timedOut.get() -> HostProbeOutcome.NO_RESPONSE
+            else -> HostProbeOutcome.UNAVAILABLE
+        }
+    }
+
+    /** Limited IPv6 reachability verification; no port inventory or brute force. */
+    suspend fun probeIpv6Target(address: Inet6Address, expectedScope: String): HostProbeOutcome = withContext(Dispatchers.IO) {
+        var timeout = false
+        for (port in intArrayOf(443, 80, 22)) {
+            val outcome = discoveryProbeSemaphore.withPermit {
+                currentCoroutineContext().ensureActive()
+                ensureCurrentNetworkScope(expectedScope)
+                try {
+                    createSocket().use { it.connect(InetSocketAddress(address, port), 300) }
+                    HostProbeOutcome.RESPONDED
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: SocketTimeoutException) {
+                    HostProbeOutcome.NO_RESPONSE
+                } catch (error: ConnectException) {
+                    if (isConnectionRefused(error)) HostProbeOutcome.RESPONDED else HostProbeOutcome.UNAVAILABLE
+                } catch (_: Exception) { HostProbeOutcome.UNAVAILABLE }
+            }
+            if (outcome == HostProbeOutcome.RESPONDED) return@withContext outcome
+            if (outcome == HostProbeOutcome.NO_RESPONSE) timeout = true
+        }
+        if (timeout) HostProbeOutcome.NO_RESPONSE else HostProbeOutcome.UNAVAILABLE
     }
 
     suspend fun scanPorts(
@@ -64,7 +142,7 @@ internal class NetworkProbeEngine(
                 currentCoroutineContext().ensureActive()
                 ensureCurrentNetworkScope(expectedNetworkScope)
                 try {
-                    Socket().use { socket ->
+                    createSocket().use { socket ->
                         socket.connect(InetSocketAddress(ip, port), timeoutMs)
                         port
                     }
@@ -98,7 +176,7 @@ internal class NetworkProbeEngine(
                 ensureCurrentNetworkScope(expectedNetworkScope)
                 val startedAt = System.nanoTime()
                 try {
-                    Socket().use { socket ->
+                    createSocket().use { socket ->
                         socket.connect(InetSocketAddress(ip, port), timeoutMs)
                     }
                     PortAuditResult(
@@ -120,6 +198,16 @@ internal class NetworkProbeEngine(
     }
 
     private companion object {
+        val DISCOVERY_PORTS = intArrayOf(80, 443, 22, 445, 8080, 53)
         const val PORT_SCAN_CONCURRENCY = 16
+        const val DISCOVERY_PORT_CONCURRENCY = 64
+        const val MAX_DISCOVERY_CONNECT_TIMEOUT_MS = 400L
     }
+}
+
+
+/** A refusal (ECONNREFUSED/TCP RST) is positive evidence; generic connect failures are not. */
+internal fun isConnectionRefused(error: ConnectException): Boolean {
+    val message = error.message?.lowercase().orEmpty()
+    return "econnrefused" in message || "connection refused" in message
 }

@@ -3,11 +3,23 @@ package com.langhost.ui.theme
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontVariation
+import com.langhost.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-private val ProductSans = FontFamily.SansSerif
-private val TechnicalMono = FontFamily.Monospace
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+private val ProductSans = FontFamily(
+    Font(R.font.manrope, weight = FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.manrope, weight = FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.manrope, weight = FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+    Font(R.font.manrope, weight = FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700)))
+)
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+private val TechnicalMono = FontFamily(
+    Font(R.font.jetbrains_mono, weight = FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500)))
+)
 
 val TechnicalTypography = TextStyle(
     fontFamily = TechnicalMono,
@@ -107,8 +119,8 @@ val Typography = Typography(
     labelSmall = TextStyle(
         fontFamily = ProductSans,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 10.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 1.1.sp
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.65.sp
     )
 )

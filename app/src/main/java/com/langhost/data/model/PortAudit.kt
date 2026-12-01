@@ -19,7 +19,7 @@ data class PortAuditResult(
     companion object {
         fun fromFailure(port: Int, error: Exception, latencyMs: Long? = null): PortAuditResult {
             val status = when (error) {
-                is ConnectException -> PortAuditStatus.CLOSED
+                is ConnectException -> if (com.langhost.data.isConnectionRefused(error)) PortAuditStatus.CLOSED else PortAuditStatus.UNKNOWN
                 is SocketTimeoutException -> PortAuditStatus.FILTERED
                 else -> PortAuditStatus.UNKNOWN
             }

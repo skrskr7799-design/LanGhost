@@ -52,4 +52,23 @@ class ChannelAnalyzerTest {
         assertTrue(advice.best6 != null)
         assertTrue(advice.recommendation.contains("6 ГГц"))
     }
+
+    @Test
+    fun wideFiveGhzNetworkOverlapsSecondaryChannels() {
+        val network = WifiNetwork("Wide","00:00:00:00:00:01",-45,5180,36,"WPA2",channelWidthMhz=80,centerFrequency0Mhz=5210)
+        val advice = ChannelAnalyzer.analyze(listOf(network),36)
+        assertEquals(1,advice.band5.first { it.channel == 48 }.networkCount)
+        assertEquals(0,advice.band5.first { it.channel == 52 }.networkCount)
+    }
+    @Test
+    fun nonContiguousSegmentsDoNotFillGap() {
+        val network = WifiNetwork("Wide","00:00:00:00:00:01",-45,5180,36,"WPA2",channelWidthMhz=160,centerFrequency0Mhz=5210,centerFrequency1Mhz=5530,nonContiguous80=true)
+        assertTrue(spectralOverlap(network,5500,20)>0)
+        assertEquals(0.0,spectralOverlap(network,5300,20),0.0)
+    }
+    @Test
+    fun missingCenterFallsBackToPrimary() {
+        val network = WifiNetwork("Wide","00:00:00:00:00:01",-45,5180,36,"WPA2",channelWidthMhz=80)
+        assertEquals(0.0,spectralOverlap(network,5240,20),0.0)
+    }
 }

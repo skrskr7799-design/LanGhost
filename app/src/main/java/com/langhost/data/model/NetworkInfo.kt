@@ -16,8 +16,15 @@ data class NetworkInfo(
     val networkId: Int = -1,
     /** Active Android interface used to scope interface-specific observations such as ARP. */
     val interfaceName: String = "",
-    val isConnected: Boolean = false
+    val isConnected: Boolean = false,
+    val ipv6Addresses: List<Ipv6Prefix> = emptyList(),
+    val ipv6Gateways: List<String> = emptyList(),
+    val ipv6DnsServers: List<String> = emptyList(),
+    val transport: NetworkTransport = NetworkTransport.UNKNOWN
 ) {
+    val hasIpv4: Boolean get() = ipAddress.isNotBlank() && ipAddress != "—" && ipAddress != "0.0.0.0"
+    val hasIpv6: Boolean get() = ipv6Addresses.isNotEmpty()
+
     val signalLevel: Int
         get() = when {
             signalDbm == 0 -> 0 // 0 means unavailable in this model, not an exceptionally strong signal.
@@ -36,3 +43,8 @@ data class NetworkInfo(
             else -> "—"
         }
 }
+
+/** Address of the current Android interface, with its advertised prefix length. */
+data class Ipv6Prefix(val address: String, val prefixLength: Int)
+
+enum class NetworkTransport { WIFI, ETHERNET, VPN, CELLULAR, OTHER, UNKNOWN }

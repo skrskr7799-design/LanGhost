@@ -3,6 +3,9 @@ package com.langhost.ui.screens.security
 import android.Manifest
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -31,7 +34,6 @@ import com.langhost.ui.components.ContentPanel
 import com.langhost.ui.components.ErrorState
 import com.langhost.ui.components.MetricTile
 import com.langhost.ui.components.PageHeading
-import com.langhost.ui.components.SecurityScoreDial
 import com.langhost.ui.components.SectionHeading
 import com.langhost.ui.components.StatusBadge
 import com.langhost.ui.components.StatusTone
@@ -49,7 +51,7 @@ fun SecurityScreen(onBack: () -> Unit) {
     val repo = remember { NetworkRepository.getInstance(context) }
     val appSettings by remember(context) {
         AppSettings(context.applicationContext).settingsFlow
-    }.collectAsState(initial = AppSettingsData())
+    }.collectAsState(initial = AppSettingsData(maskNetworkIdentifiers = true))
     val scope = rememberCoroutineScope()
 
     var evidenceNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -84,10 +86,22 @@ fun SecurityScreen(onBack: () -> Unit) {
     val serviceScanTime by repo.securityPortsScanTime.collectAsState()
     val isSecurityScanning by repo.isSecurityScanning.collectAsState()
     val isDeviceScanning by repo.isScanning.collectAsState()
+    val historyRevision by repo.historyRevision.collectAsState()
+    val routeRevision by repo.diagnosticRouteRevision.collectAsState()
+    var history by remember(routeRevision, historyRevision) { mutableStateOf(com.langhost.data.model.NetworkHistory()) }
+    var tcpDrift by remember(routeRevision, historyRevision) { mutableStateOf(emptyList<com.langhost.data.TcpDrift>()) }
+    var acknowledged by remember(routeRevision, historyRevision) { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(routeRevision, historyRevision, isDeviceScanning) {
+        if (!isDeviceScanning) {
+            history = repo.readNetworkHistory()
+            acknowledged = repo.readDriftAcknowledgements()
+            tcpDrift = repo.readTcpDrift()
+        }
+    }
 
     val currentNetworkScope = remember(network) {
         if (network.isConnected) {
-            NetworkIdentity.scopeId(network.ssid, network.gateway, network.ipAddress, network.netmask)
+            NetworkIdentity.observationScopeId(network.ssid, network.gateway, network.ipAddress, network.netmask, network.bssid)
         } else ""
     }
     val report = remember(
@@ -120,7 +134,7 @@ fun SecurityScreen(onBack: () -> Unit) {
                 title = {
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text("Центр безопасности", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text("АНАЛИЗ СЕТИ", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                        Text("SECURITY INTELLIGENCE", style = MaterialTheme.typography.labelSmall, color = Primary)
                     }
                 },
                 navigationIcon = {
@@ -140,7 +154,7 @@ fun SecurityScreen(onBack: () -> Unit) {
             modifier = Modifier.fillMaxSize().padding(padding),
             contentAlignment = Alignment.TopCenter
         ) {
-            val expanded = maxWidth >= 840.dp
+            val expanded = maxWidth >= 680.dp
             LazyColumn(
                 modifier = Modifier.widthIn(max = 1180.dp).fillMaxWidth(),
                 contentPadding = PaddingValues(
@@ -161,9 +175,9 @@ fun SecurityScreen(onBack: () -> Unit) {
                     if (expanded) {
                         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             SecurityPosturePanel(
-                                score = report.score,
+                                findings = report.findings,
                                 isConnected = network.isConnected,
-                                ssid = network.ssid,
+                                ssid = if(appSettings.maskNetworkIdentifiers) "Скрыто" else network.ssid,
                                 security = network.security,
                                 modifier = Modifier.weight(1.15f)
                             )
@@ -178,9 +192,9 @@ fun SecurityScreen(onBack: () -> Unit) {
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             SecurityPosturePanel(
-                                score = report.score,
+                                findings = report.findings,
                                 isConnected = network.isConnected,
-                                ssid = network.ssid,
+                                ssid = if(appSettings.maskNetworkIdentifiers) "Скрыто" else network.ssid,
                                 security = network.security
                             )
                             EvidenceSnapshotPanel(
@@ -193,6 +207,45 @@ fun SecurityScreen(onBack: () -> Unit) {
                     }
                 }
 
+                item {
+                    SectionHeading(title = "Находки по приоритету", actionLabel = "${report.findings.size} всего")
+                }
+                if (report.findings.isEmpty()) {
+                    item {
+                        ContentPanel {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Icon(Icons.Default.Shield, contentDescription = null, tint = TextSecondary)
+                                Text("Риски не выявлены в доступных наблюдениях. Это не гарантия безопасности.", color = TextSecondary)
+                            }
+                        }
+                    }
+                } else {
+                    items(report.findings.sortedBy { it.severity.ordinal }) { finding ->
+                        FindingCard(finding, devices, appSettings.maskNetworkIdentifiers)
+                    }
+                }
+
+                item {
+                    NetworkDriftPanel(history, evidenceNow, isAnyScanRunning, appSettings.maskNetworkIdentifiers, acknowledged) { identity, accepted ->
+                        scope.launch {
+                            if (!repo.setDriftAcknowledgement(routeRevision,identity,accepted)) scanError = "Не удалось сохранить подтверждение. Обновите сканирование."
+                        }
+                    }
+                }
+
+                item {
+                    ContentPanel {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("История изменений TCP",style = MaterialTheme.typography.titleMedium,color = TextPrimary)
+                            Text("Явный отказ → успешное подключение на том же адресе и MAC. История, не текущий статус.",color = TextSecondary,style = MaterialTheme.typography.bodySmall)
+                            if(tcpDrift.isEmpty()) Text("Подтверждённых переходов в архиве нет или история недоступна.",color = TextSecondary)
+                            tcpDrift.take(12).forEach { event ->
+                                Text("TCP ${event.port} · ${PrivacyFormatter.ip(event.address,appSettings.maskNetworkIdentifiers)}",color = Warning)
+                                Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(event.at)),color = TextSecondary,style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
                 item {
                     SectionHeading(title = "Следующие действия")
                     Spacer(Modifier.height(8.dp))
@@ -333,7 +386,7 @@ fun SecurityScreen(onBack: () -> Unit) {
                         checked = scanCoverage.checkedAddresses,
                         total = scanCoverage.totalUsableAddresses,
                         percent = report.coveragePercent,
-                        subnet = scanCoverage.subnetCidr,
+                        subnet = if(appSettings.maskNetworkIdentifiers) "Скрыто" else scanCoverage.subnetCidr,
                         truncated = scanCoverage.truncated,
                         deviceComplete = report.deviceScanCompleted,
                         serviceComplete = report.serviceScanCompleted,
@@ -346,13 +399,13 @@ fun SecurityScreen(onBack: () -> Unit) {
                 }
 
                 if (report.securityMismatches.isNotEmpty()) {
-                    item { SectionHeading(title = "Wi-Fi configuration differences") }
+                    item { SectionHeading(title = "Различия конфигурации Wi-Fi") }
                     items(report.securityMismatches) { accessPoint ->
                         ContentPanel {
                             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Icon(Icons.Default.Wifi, contentDescription = null, tint = Warning)
-                                    Text(accessPoint.ssid, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                                    Text(if(appSettings.maskNetworkIdentifiers) "Точка доступа" else accessPoint.ssid, fontWeight = FontWeight.SemiBold, color = TextPrimary)
                                     Spacer(Modifier.weight(1f))
                                     StatusBadge("Проверить", StatusTone.Warning)
                                 }
@@ -371,37 +424,19 @@ fun SecurityScreen(onBack: () -> Unit) {
                     }
                 }
 
-                item {
-                    SectionHeading(title = "Находки по приоритету", actionLabel = "${report.findings.size} всего")
-                }
-                if (report.findings.isEmpty()) {
-                    item {
-                        ContentPanel {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Success)
-                                Text("Нет находок для отображения.", color = TextSecondary)
-                            }
-                        }
-                    }
-                } else {
-                    items(report.findings.sortedBy { it.severity.ordinal }) { finding ->
-                        FindingCard(finding, devices, appSettings.maskNetworkIdentifiers)
-                    }
-                }
-
-                diff?.let { result ->
+                diff?.takeIf { report.deviceScanCompleted }?.let { result ->
                     if (result.appeared.isNotEmpty() || result.disappeared.isNotEmpty()) {
-                        item { SectionHeading(title = "Изменения с прошлого сканирования") }
+                        item { SectionHeading(title = "Различия последних инвентаризаций") }
                         items(result.appeared) { device ->
                             ChangeRow(
-                                title = device.displayName,
+                                title = PrivacyFormatter.deviceName(device, appSettings.maskNetworkIdentifiers),
                                 detail = PrivacyFormatter.ip(device.ip, appSettings.maskNetworkIdentifiers),
                                 appeared = true
                             )
                         }
                         items(result.disappeared) { device ->
                             ChangeRow(
-                                title = device.displayName,
+                                title = PrivacyFormatter.deviceName(device, appSettings.maskNetworkIdentifiers),
                                 detail = PrivacyFormatter.ip(device.ip, appSettings.maskNetworkIdentifiers),
                                 appeared = false
                             )
@@ -415,44 +450,41 @@ fun SecurityScreen(onBack: () -> Unit) {
 
 @Composable
 private fun SecurityPosturePanel(
-    score: Int?,
+    findings: List<SecurityFinding>,
     isConnected: Boolean,
     ssid: String,
     security: String,
     modifier: Modifier = Modifier
 ) {
-    ContentPanel(modifier) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Surface(modifier=modifier,shape=CutCornerShape(16.dp),color=Surface,border=BorderStroke(1.dp,Border)) {
+        Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(SurfaceElevated,Surface,Background))).padding(16.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("СОСТОЯНИЕ БЕЗОПАСНОСТИ", style = MaterialTheme.typography.labelSmall, color = AccentCyan)
+                Text("СОСТОЯНИЕ БЕЗОПАСНОСТИ", style = MaterialTheme.typography.labelSmall, color = Primary)
                 StatusBadge(
                     label = if (isConnected) "Сеть подключена" else "Нет подключения",
                     tone = if (isConnected) StatusTone.Success else StatusTone.Warning
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                SecurityScoreDial(score = score, modifier = Modifier.size(116.dp))
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(
-                        if (score == null) "Оценка не рассчитана" else "Индекс проверенных признаков",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = TextPrimary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        if (score == null) {
-                            "Недостаточно свежих и полных доказательств. Это не нулевой балл."
-                        } else {
-                            "Результат ограничен фактически проверенными данными и не является гарантией безопасности."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                listOf(SecurityFinding.Severity.HIGH, SecurityFinding.Severity.MEDIUM, SecurityFinding.Severity.LOW).forEach { severity ->
+                    Column(modifier = Modifier.weight(1f).background(SurfaceVariant,CutCornerShape(8.dp)).padding(8.dp)) {
+                        Text(findings.count { it.severity == severity }.toString(), style = MaterialTheme.typography.headlineMedium, color = when(severity) {
+                            SecurityFinding.Severity.HIGH -> Danger
+                            SecurityFinding.Severity.MEDIUM -> Warning
+                            else -> TextPrimary
+                        })
+                        Text(when(severity) {
+                            SecurityFinding.Severity.HIGH -> "Высокий"
+                            SecurityFinding.Severity.MEDIUM -> "Средний"
+                            else -> "Низкий"
+                        }, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                    }
                 }
             }
+            Text("Количество наблюдений по приоритету, не индекс защищённости. Ноль находок не гарантирует безопасность.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             HorizontalDivider(color = Divider)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(Icons.Default.Wifi, contentDescription = null, tint = AccentCyan)
+                Icon(Icons.Default.Wifi, contentDescription = null, tint = Primary)
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(if (ssid.isBlank() || ssid == "—") "Имя сети недоступно" else ssid, color = TextPrimary, fontWeight = FontWeight.Medium)
                     Text("Режим защиты: ${security.ifBlank { "не определён" }}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
@@ -472,7 +504,7 @@ private fun EvidenceSnapshotPanel(
 ) {
     ContentPanel(modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("КАЧЕСТВО ДОКАЗАТЕЛЬСТВ", style = MaterialTheme.typography.labelSmall, color = AccentCyan)
+            Text("КАЧЕСТВО ДОКАЗАТЕЛЬСТВ", style = MaterialTheme.typography.labelSmall, color = Primary)
             Text("Что действительно проверено", style = MaterialTheme.typography.titleMedium, color = TextPrimary, fontWeight = FontWeight.SemiBold)
             EvidenceLine(
                 title = "Обнаружение устройств",
@@ -538,7 +570,7 @@ private fun SecurityAction(
         modifier = modifier.fillMaxWidth(),
         enabled = enabled,
         colors = CardDefaults.cardColors(containerColor = Surface),
-        shape = RoundedCornerShape(18.dp),
+        shape = LanGhostShapes.card,
         border = BorderStroke(1.dp, Border.copy(alpha = 0.78f))
     ) {
         Row(
@@ -547,10 +579,10 @@ private fun SecurityAction(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
-                modifier = Modifier.size(42.dp),
+                modifier = Modifier.size(42.dp).background(Primary.copy(alpha=.10f),CutCornerShape(8.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(24.dp))
+                Icon(icon, contentDescription = null, tint = Primary, modifier = Modifier.size(24.dp))
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title, color = TextPrimary, fontWeight = FontWeight.SemiBold)
@@ -605,7 +637,7 @@ private fun CoverageAndPortsPanel(
                     }
                 )
             }
-            if (total > 0L) {
+            if (total > 0L && deviceComplete) {
                 LinearProgressIndicator(
                     progress = { (percent / 100f).coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth().height(7.dp),
@@ -615,7 +647,7 @@ private fun CoverageAndPortsPanel(
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(if (subnet.isNotBlank()) "Подсеть $subnet" else "Подсеть не определена", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
-                if (truncated) Text("Диапазон ограничен", color = Warning, style = MaterialTheme.typography.bodySmall)
+                if (truncated) Text("Неполный охват", color = Warning, style = MaterialTheme.typography.bodySmall)
             }
             HorizontalDivider(color = Divider)
             Text("АУДИТ TCP-СЕРВИСОВ", style = MaterialTheme.typography.labelSmall, color = TextTertiary)
@@ -647,12 +679,8 @@ private fun FindingCard(
     devices: List<com.langhost.data.model.Device>,
     maskIdentifiers: Boolean
 ) {
-    val safeDetail = if (maskIdentifiers) {
-        devices.fold(finding.detail) { text, device ->
-            if (device.ip.isBlank()) text
-            else text.replace(device.ip, PrivacyFormatter.ip(device.ip, true))
-        }
-    } else finding.detail
+    fun safe(value:String):String = if(maskIdentifiers) devices.fold(value) { text,device -> PrivacyFormatter.deviceText(text,device,true) } else value
+    val safeDetail = safe(finding.detail)
 
     val tone = when (finding.severity) {
         SecurityFinding.Severity.HIGH -> StatusTone.Danger
@@ -673,15 +701,17 @@ private fun FindingCard(
         SecurityFinding.Severity.INFO -> "Информация"
     }
 
-    ContentPanel {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+    Surface(shape=LanGhostShapes.card,color=Surface,border=BorderStroke(1.dp,tint.copy(alpha=.35f))) {
+        Row(Modifier.fillMaxWidth().padding(14.dp),horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
             Icon(Icons.Default.Shield, contentDescription = null, tint = tint, modifier = Modifier.padding(top = 2.dp))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(finding.title, color = TextPrimary, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text(safe(finding.title), color = TextPrimary, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     StatusBadge(severityLabel, tone)
                 }
                 Text(safeDetail, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                if (finding.evidence.isNotBlank()) Text("Доказательство: ${safe(finding.evidence)}", style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                if (finding.limitation.isNotBlank()) Text("Ограничение: ${safe(finding.limitation)}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             }
         }
     }
@@ -697,7 +727,7 @@ private fun ChangeRow(title: String, detail: String, appeared: Boolean) {
         Icon(
             if (appeared) Icons.Default.AddCircle else Icons.Default.RemoveCircle,
             contentDescription = null,
-            tint = if (appeared) Success else Danger
+            tint = if (appeared) AccentCyan else TextSecondary
         )
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, color = TextPrimary, style = MaterialTheme.typography.bodyMedium)

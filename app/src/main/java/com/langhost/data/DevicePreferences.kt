@@ -85,7 +85,7 @@ class DevicePreferences(private val context: Context) {
         }
     }
 
-    suspend fun saveKnownIds(ids: List<String>) {
+    suspend fun saveKnownIds(ids: List<String>, observed: List<com.langhost.data.model.Device> = emptyList()) {
         context.deviceDataStore.edit { prefs ->
             val ordered = parseKnownIds(prefs[KEY_KNOWN_IDS])
             val legacy = prefs[LEGACY_KEY_KNOWN_IDS].orEmpty().sorted()
@@ -100,8 +100,24 @@ class DevicePreferences(private val context: Context) {
                 .map { it.name }
                 .filter { it.startsWith(DEVICE_CUSTOMIZATION_KEY_PREFIX) }
                 .toSet()
+            // Only automatic first-seen records may be evicted. User-authored records
+            // are not disposable scan history, including old scope keys awaiting migration.
             staleDeviceCustomizationKeys(existingCustomizationKeys, retained)
+                .filterNot { name -> hasUserCustomization(parseCustomization(prefs[stringPreferencesKey(name)].orEmpty())) }
                 .forEach { prefs.remove(stringPreferencesKey(it)) }
+
+            observed.filter { canPersistDeviceIdentity(it) && it.stableId in retained }.forEach { device ->
+                val record = key(device.stableId)
+                if (prefs[record] == null) {
+                    prefs[record] = JSONObject().apply {
+                        put("nickname", device.nickname)
+                        put("notes", device.notes)
+                        put("isFavorite", device.isFavorite)
+                        put("isWatched", device.isWatched)
+                        put("firstSeen", device.firstSeen)
+                    }.toString()
+                }
+            }
         }
     }
 
@@ -159,3 +175,6 @@ internal fun retainKnownIds(existing: List<String>, incoming: List<String>, maxS
     }
     return ordered.toList().takeLast(maxSize)
 }
+
+internal fun hasUserCustomization(value: DeviceCustomization): Boolean =
+    value.nickname.isNotBlank() || value.notes.isNotBlank() || value.isFavorite || value.isWatched

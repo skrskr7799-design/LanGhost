@@ -34,11 +34,13 @@ class DeviceLifecycleEngine(
             .groupBy { it.stableId }
             .mapValues { (_, snapshots) -> selectSnapshot(snapshots) }
 
+        val currentlyObservedIps = onlineById.values.mapTo(hashSetOf()) { it.ip }
         val offlineById = cachedDevices
             .asSequence()
             .filter { device ->
                 device.networkScope == networkScope &&
                     device.stableId !in onlineById &&
+                    device.ip !in currentlyObservedIps &&
                     now - device.lastSeen >= 0L &&
                     now - device.lastSeen < offlineRetentionMs
             }
@@ -64,7 +66,9 @@ class DeviceLifecycleEngine(
         ).first()
 
     private fun isOnlineAt(device: Device, now: Long): Boolean =
-        now - device.lastSeen < onlineWindowMs
+        device.lastConfirmedOnline > 0L &&
+            now >= device.lastConfirmedOnline &&
+            now - device.lastConfirmedOnline < onlineWindowMs
 
     companion object {
         const val DEFAULT_OFFLINE_RETENTION_MS = 24L * 60L * 60L * 1000L

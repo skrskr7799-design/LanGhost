@@ -1,6 +1,9 @@
 package com.langhost.data
 
+import android.net.Network
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import com.langhost.data.network.Ipv4Subnet
 import kotlinx.coroutines.withContext
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -12,10 +15,12 @@ object WakeOnLan {
      * Send magic packet to wake device by MAC address.
      * @return true if packet was sent successfully
      */
-    suspend fun send(macAddress: String, broadcastIp: String = "255.255.255.255", port: Int = 9): Boolean =
+    internal suspend fun send(macAddress: String, broadcastIp: String, port: Int, network: Network): Boolean =
         withContext(Dispatchers.IO) {
             try {
+                if (port !in 1..65535 || Ipv4Subnet.parseAddress(broadcastIp) == null) return@withContext false
                 val macBytes = parseMac(macAddress) ?: return@withContext false
+                if (macBytes.all { it == 0.toByte() } || (macBytes[0].toInt() and 1) != 0) return@withContext false
                 val packetData = ByteArray(6 + 16 * macBytes.size)
 
                 // First 6 bytes: 0xFF
@@ -30,11 +35,14 @@ object WakeOnLan {
 
                 val address = InetAddress.getByName(broadcastIp)
                 DatagramSocket().use { socket ->
+                    network.bindSocket(socket)
                     socket.broadcast = true
                     val packet = DatagramPacket(packetData, packetData.size, address, port)
                     socket.send(packet)
                 }
                 true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 false
             }
@@ -51,4 +59,12 @@ object WakeOnLan {
             null
         }
     }
+}
+
+/** Only the broadcast of the connected IPv4 subnet is permitted. No DNS or remote relay. */
+internal fun localWakeBroadcast(ip: String, netmask: String, requested: String): String? {
+    val subnet = runCatching { Ipv4Subnet.fromAddressAndNetmask(ip, netmask) }.getOrNull() ?: return null
+    if (subnet.prefixLength !in 1..30 || !subnet.isUsableHost(ip)) return null
+    val actual = subnet.broadcastAddressString()
+    return actual.takeIf { requested == "255.255.255.255" || requested == actual }
 }

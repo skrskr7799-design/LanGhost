@@ -19,6 +19,11 @@ class PortAuditTest {
     }
 
     @Test
+    fun genericConnectFailureIsNotClosed() {
+        assertEquals(PortAuditStatus.UNKNOWN, PortAuditResult.fromFailure(23, ConnectException("Network unreachable")).status)
+    }
+
+    @Test
     fun classifiesConnectTimeoutAsFilteredRatherThanClosed() {
         assertEquals(
             PortAuditStatus.FILTERED,

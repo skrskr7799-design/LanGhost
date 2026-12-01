@@ -12,7 +12,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.langhost.data.DeviceProbe
+import com.langhost.data.NetworkRepository
+import com.langhost.data.endpointHistoryId
+import com.langhost.data.model.Device
+import kotlinx.coroutines.flow.flowOf
 import com.langhost.data.PingHistoryStore
 import com.langhost.data.PingSample
 import com.langhost.ui.theme.*
@@ -22,14 +25,38 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-fun PingHistorySection(ip: String) {
+fun PingHistorySection(device: Device) {
     val context = LocalContext.current
     val store = remember { PingHistoryStore(context) }
-    val samples by store.historyFlow(ip).collectAsState(initial = emptyList())
+    val repository = remember(context) { NetworkRepository.getInstance(context) }
+    val historyId = remember(device) { endpointHistoryId(device) }
+    val historyFlow = remember(historyId) { historyId?.let(store::historyFlow) ?: flowOf(emptyList<PingSample>()) }
+    val storedSamples by historyFlow.collectAsState(initial = emptyList())
+    var transientSamples by remember(device.stableId, device.lastSeen) { mutableStateOf(emptyList<PingSample>()) }
+    val samples = if (historyId == null) transientSamples else storedSamples
     val stats = remember(samples) { store.computeStats(samples) }
     val scope = rememberCoroutineScope()
     var probing by remember { mutableStateOf(false) }
     var probeError by remember { mutableStateOf<String?>(null) }
+
+    fun checkResponse() {
+        if (probing) return
+        scope.launch {
+            probing = true
+            probeError = null
+            try {
+                val ms = repository.probeDeviceTcp(device)
+                if (historyId != null) store.addSample(historyId, ms)
+                else transientSamples = (transientSamples + PingSample(System.currentTimeMillis(), ms)).takeLast(100)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                probeError = "Устройство или сеть изменились либо проверка не завершилась. История не обновлена."
+            } finally {
+                probing = false
+            }
+        }
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -40,22 +67,7 @@ fun PingHistorySection(ip: String) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("История TCP-отклика", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                 Button(
-                    onClick = {
-                        scope.launch {
-                            probing = true
-                            probeError = null
-                            try {
-                                val ms = DeviceProbe.tcpPing(ip, 80) ?: DeviceProbe.tcpPing(ip, 443) ?: DeviceProbe.tcpPing(ip, 22)
-                                store.addSample(ip, ms)
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (_: Exception) {
-                                probeError = "Не удалось сохранить результат проверки. Предыдущая история сохранена."
-                            } finally {
-                                probing = false
-                            }
-                        }
-                    },
+                    onClick = { checkResponse() },
                     enabled = !probing,
                     colors = ButtonDefaults.buttonColors(containerColor = Primary)
                 ) {
@@ -63,7 +75,8 @@ fun PingHistorySection(ip: String) {
                 }
             }
 
-            probeError?.let { ErrorState(title = "Ошибка истории TCP", description = it, onRetry = { scope.launch { probing = true; try { val ms = DeviceProbe.tcpPing(ip, 80) ?: DeviceProbe.tcpPing(ip, 443) ?: DeviceProbe.tcpPing(ip, 22); store.addSample(ip, ms); probeError = null } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { probeError = "Не удалось сохранить результат проверки. Предыдущая история сохранена." } finally { probing = false } } }) }
+            probeError?.let { ErrorState(title = "Ошибка истории TCP", description = it, onRetry = { checkResponse() }) }
+            if (historyId == null) Text("Идентичность устройства или сети не подтверждена: результаты хранятся только в текущем сеансе.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             if (probing) LoadingState(title = "Проверяем TCP-отклик", description = "Пробуем TCP-подключение к портам 80, 443 и 22; это не ICMP ping.")
             if (samples.isEmpty()) {
                 Text("Запустите проверку TCP-отклика, чтобы начать историю", style = MaterialTheme.typography.bodySmall, color = TextTertiary)

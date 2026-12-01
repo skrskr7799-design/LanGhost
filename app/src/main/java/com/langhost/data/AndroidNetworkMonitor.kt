@@ -8,6 +8,10 @@ import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import com.langhost.data.model.NetworkInfo
+import com.langhost.data.model.Ipv6Prefix
+import com.langhost.data.model.NetworkTransport
+import android.net.LinkProperties
+import java.net.Inet6Address
 import com.langhost.data.network.WifiChannel
 import java.util.concurrent.ConcurrentHashMap
 
@@ -42,6 +46,10 @@ internal class AndroidNetworkMonitor(
                     if (connectivityManager.activeNetwork == network) onDefaultNetworkChanged()
                 }
 
+                override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                    if (connectivityManager.activeNetwork == network) onDefaultNetworkChanged()
+                }
+
                 override fun onLost(network: Network) {
                     wifiInfoByNetwork.remove(network)
                     onDefaultNetworkChanged()
@@ -55,6 +63,10 @@ internal class AndroidNetworkMonitor(
 
                 override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
                     cacheWifiInfo(network, capabilities)
+                    if (connectivityManager.activeNetwork == network) onDefaultNetworkChanged()
+                }
+
+                override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
                     if (connectivityManager.activeNetwork == network) onDefaultNetworkChanged()
                 }
 
@@ -79,7 +91,9 @@ internal class AndroidNetworkMonitor(
         // WifiManager.connectionInfo in readSnapshot() instead.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-            (capabilities.transportInfo as? WifiInfo)?.let { wifiInfoByNetwork[network] = it }
+            val info = capabilities.transportInfo as? WifiInfo
+            if (info != null) wifiInfoByNetwork[network] = info
+            else wifiInfoByNetwork.remove(network)
         } else {
             wifiInfoByNetwork.remove(network)
         }
@@ -112,7 +126,26 @@ internal class AndroidNetworkMonitor(
                 .filterIsInstance<java.net.Inet4Address>()
                 .mapNotNull { it.hostAddress }
 
+            val ipv6Addresses = linkProperties.linkAddresses.mapNotNull { link ->
+                val address = link.address as? Inet6Address ?: return@mapNotNull null
+                if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isMulticastAddress) null
+                else address.hostAddress?.let { Ipv6Prefix(it, link.prefixLength) }
+            }.distinct().take(16)
+            val ipv6Gateways = linkProperties.routes.filter { it.isDefaultRoute }
+                .mapNotNull { (it.gateway as? Inet6Address)?.takeUnless { address -> address.isAnyLocalAddress }?.hostAddress }
+                .distinct().take(8)
+            val ipv6Dns = linkProperties.dnsServers.filterIsInstance<Inet6Address>()
+                .mapNotNull { it.hostAddress }.distinct().take(8)
+            val isVpn = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
             val isWifi = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+            val isEthernet = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+            val transport = when {
+                isVpn -> NetworkTransport.VPN
+                isWifi -> NetworkTransport.WIFI
+                isEthernet -> NetworkTransport.ETHERNET
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> NetworkTransport.CELLULAR
+                else -> NetworkTransport.OTHER
+            }
             val wifiInfo = if (isWifi) {
                 wifiInfoByNetwork[network] ?: if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                     @Suppress("DEPRECATION")
@@ -156,14 +189,17 @@ internal class AndroidNetworkMonitor(
                     dns2 = dnsServers.getOrNull(1) ?: "0.0.0.0",
                     networkId = wifiInfo?.networkId ?: -1,
                     interfaceName = linkProperties.interfaceName.orEmpty(),
-                    isConnected = localAddress != null && (isWifi ||
-                        capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+                    isConnected = !isVpn && (localAddress != null || ipv6Addresses.isNotEmpty()) && (isWifi || isEthernet),
+                    ipv6Addresses = ipv6Addresses,
+                    ipv6Gateways = ipv6Gateways,
+                    ipv6DnsServers = ipv6Dns,
+                    transport = transport
                 ),
                 activeNetwork = network
             )
         } catch (_: Exception) {
             AppLog.warning(AppLog.Component.NETWORK_MONITOR, AppLog.Event.SNAPSHOT_READ_FAILED)
-            AndroidNetworkSnapshot(NetworkInfo(), connectivityManager.activeNetwork)
+            AndroidNetworkSnapshot(NetworkInfo(), network)
         }
     }
 

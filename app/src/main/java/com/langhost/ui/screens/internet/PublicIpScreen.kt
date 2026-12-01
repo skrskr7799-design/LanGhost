@@ -29,7 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +44,9 @@ import com.langhost.data.AppSettings
 import com.langhost.data.AppSettingsData
 import com.langhost.data.PrivacyFormatter
 import com.langhost.data.PublicIpLookup
+import com.langhost.data.NetworkRepository
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.Job
 import com.langhost.data.PublicNetworkInfo
 import com.langhost.ui.components.ContentPanel
 import com.langhost.ui.components.DataNoticeTone
@@ -60,29 +63,54 @@ import kotlinx.coroutines.launch
 @Composable
 fun PublicIpScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsState(initial = AppSettingsData())
+    val appSettings by remember(context) { AppSettings(context.applicationContext).settingsFlow }.collectAsStateWithLifecycle(initialValue = AppSettingsData(maskNetworkIdentifiers = true))
     var info by remember { mutableStateOf(PublicNetworkInfo()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var requested by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val repository = remember(context) { NetworkRepository.getInstance(context) }
+    val route by repository.diagnosticRouteRevision.collectAsStateWithLifecycle()
+    var requestRoute by remember { mutableStateOf<Long?>(null) }
+    var job by remember { mutableStateOf<Job?>(null) }
+    var generation by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    LaunchedEffect(route) {
+        if (requestRoute != null && requestRoute != route) {
+            generation++
+            job?.cancel()
+            job = null
+            info = PublicNetworkInfo()
+            loading = false
+            error = "Подключение изменилось. Выполните новый запрос."
+        }
+    }
+    val routeChanged = requestRoute != null && requestRoute != route
+    val displayedInfo = if (routeChanged) PublicNetworkInfo() else info
+    val displayedError = if (routeChanged) "Подключение изменилось. Выполните новый запрос." else error
 
     fun refresh() {
         if (loading) return
-        scope.launch {
-            loading = true
-            requested = true
-            error = null
+        val capturedRoute = repository.diagnosticRouteRevision.value
+        requestRoute = capturedRoute
+        val attempt = ++generation
+        loading = true
+        requested = true
+        error = null
+        info = PublicNetworkInfo()
+        job = scope.launch {
             try {
                 val result = PublicIpLookup.fetch()
+                if (generation != attempt || repository.diagnosticRouteRevision.value != capturedRoute) return@launch
                 if (result.ip.isBlank()) error = "Сервис не вернул публичный IP. Проверьте подключение и повторите запрос."
                 info = result
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                error = "Не удалось получить данные внешней сети. Попробуйте ещё раз."
+                if (generation == attempt && repository.diagnosticRouteRevision.value == capturedRoute) {
+                    error = "Не удалось получить данные внешней сети. Попробуйте ещё раз."
+                }
             } finally {
-                loading = false
+                if (generation == attempt) loading = false
             }
         }
     }
@@ -109,7 +137,7 @@ fun PublicIpScreen(onBack: () -> Unit) {
         containerColor = Background
     ) { padding ->
         BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(padding)) {
-            val wide = maxWidth >= 840.dp
+            val wide = maxWidth >= 680.dp
             Column(
                 modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = if (wide) 28.dp else 18.dp, vertical = 22.dp),
                 verticalArrangement = Arrangement.spacedBy(22.dp)
@@ -122,11 +150,11 @@ fun PublicIpScreen(onBack: () -> Unit) {
                 if (wide) {
                     Row(horizontalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.fillMaxWidth()) {
                         RequestPanel(loading, requested, ::refresh, Modifier.weight(0.9f))
-                        NetworkResultPanel(info, requested, loading, error, appSettings.maskNetworkIdentifiers, Modifier.weight(1.1f))
+                        NetworkResultPanel(displayedInfo, requested, loading && !routeChanged, displayedError, appSettings.maskNetworkIdentifiers, Modifier.weight(1.1f))
                     }
                 } else {
                     RequestPanel(loading, requested, ::refresh)
-                    NetworkResultPanel(info, requested, loading, error, appSettings.maskNetworkIdentifiers)
+                    NetworkResultPanel(displayedInfo, requested, loading && !routeChanged, displayedError, appSettings.maskNetworkIdentifiers)
                 }
                 Text(
                     "Геолокация определяется по данным IP и может быть неточной. Это не GPS-позиция устройства.",
@@ -148,7 +176,7 @@ private fun RequestPanel(
 ) {
     ContentPanel(modifier = modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(15.dp)) {
-            StatusBadge("EXTERNAL LOOKUP", StatusTone.Info)
+            StatusBadge("ВНЕШНИЙ ЗАПРОС", StatusTone.Info)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(Icons.Default.Public, contentDescription = null, tint = AccentCyan)
                 Text("Определение внешней сети", style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
@@ -162,7 +190,7 @@ private fun RequestPanel(
                 onClick = onRefresh,
                 enabled = !loading,
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
+                shape = LanGhostShapes.control,
                 colors = ButtonDefaults.buttonColors(containerColor = Primary)
             ) {
                 if (loading) {
@@ -193,18 +221,18 @@ private fun NetworkResultPanel(
             Text("Сведения о подключении", style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
             when {
                 loading && info.ip.isBlank() -> {
-                    StatusBadge("WAITING FOR RESPONSE", StatusTone.Info)
+                    StatusBadge("ОЖИДАНИЕ ОТВЕТА", StatusTone.Info)
                     Box(modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = Primary)
                     }
                     Text("Получаем ответ внешнего сервиса…", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                 }
                 !requested -> {
-                    StatusBadge("NO REQUEST YET", StatusTone.Neutral)
+                    StatusBadge("НЕТ ЗАПРОСОВ", StatusTone.Neutral)
                     Text("После запроса здесь появится публичный IP и доступные сведения о внешней сети.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                 }
                 info.ip.isNotBlank() -> {
-                    StatusBadge(if (loading) "REFRESHING" else "DATA RECEIVED", if (loading) StatusTone.Info else StatusTone.Success)
+                    StatusBadge(if (loading) "ОБНОВЛЕНИЕ" else "ДАННЫЕ ПОЛУЧЕНЫ", if (loading) StatusTone.Info else StatusTone.Success)
                     Text("Публичный IP", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
                     Text(
                         PrivacyFormatter.ip(info.ip, maskIdentifiers),
@@ -212,10 +240,10 @@ private fun NetworkResultPanel(
                         color = Primary
                     )
                     HorizontalDivider(color = Divider)
-                    NetworkInfoRow("Провайдер", info.isp.ifBlank { info.org.ifBlank { "—" } })
-                    NetworkInfoRow("Страна", info.country.ifBlank { "—" })
-                    NetworkInfoRow("Регион", info.region.ifBlank { "—" })
-                    NetworkInfoRow("Город", info.city.ifBlank { "—" })
+                    NetworkInfoRow("Провайдер", if(maskIdentifiers) "Скрыто" else info.isp.ifBlank { info.org.ifBlank { "—" } })
+                    NetworkInfoRow("Страна", if(maskIdentifiers) "Скрыто" else info.country.ifBlank { "—" })
+                    NetworkInfoRow("Регион", if(maskIdentifiers) "Скрыто" else info.region.ifBlank { "—" })
+                    NetworkInfoRow("Город", if(maskIdentifiers) "Скрыто" else info.city.ifBlank { "—" })
                     if (error != null) {
                         ErrorState(
                             title = "Обновление не завершено",
@@ -230,7 +258,7 @@ private fun NetworkResultPanel(
                     }
                 }
                 else -> {
-                    StatusBadge("LOOKUP FAILED", StatusTone.Warning)
+                    StatusBadge("ОШИБКА ЗАПРОСА", StatusTone.Warning)
                     ErrorState(
                         title = "Не удалось получить сведения",
                         description = error ?: "Внешняя служба не вернула данные."

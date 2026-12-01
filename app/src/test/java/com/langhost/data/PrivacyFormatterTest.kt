@@ -11,7 +11,7 @@ class PrivacyFormatterTest {
 
     @Test
     fun masksIpv6WithoutChangingRawValueWhenDisabled() {
-        assertEquals("2001:db8:••••:••••", PrivacyFormatter.ip("2001:db8:abcd:1234", true))
+        assertEquals("••••:••••", PrivacyFormatter.ip("2001:db8:abcd:1234", true))
         assertEquals("2001:db8:abcd:1234", PrivacyFormatter.ip("2001:db8:abcd:1234", false))
     }
 
@@ -27,5 +27,14 @@ class PrivacyFormatterTest {
         assertEquals("—", PrivacyFormatter.ip("—", true))
         assertEquals("", PrivacyFormatter.mac("", true))
         assertEquals("10.0.0.8", PrivacyFormatter.ip("10.0.0.8", false))
+    }
+
+    @Test
+    fun masksFallbackDeviceNameAndKnownIdentifiersInLabels() {
+        val device = com.langhost.data.model.Device(ip = "192.168.1.42", mac = "AA:BB:CC:DD:EE:FF")
+        assertEquals("192.168.••.••", PrivacyFormatter.deviceName(device, true))
+        assertEquals(device.ip, PrivacyFormatter.deviceName(device, false))
+        val named = device.copy(nickname = "NAS 192.168.1.42 aa-bb-cc-dd-ee-ff")
+        assertEquals("NAS 192.168.••.•• ••-••-••-••-••-FF", PrivacyFormatter.deviceName(named, true))
     }
 }

@@ -5,6 +5,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.langhost.data.DeviceCustomization
 import com.langhost.data.NetworkRepository
+import com.langhost.data.sameObservedEndpoint
+import com.langhost.data.canPersistDeviceIdentity
 import com.langhost.data.model.Device
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,11 +66,13 @@ class DeviceDetailViewModel(
             _uiState.update { it.copy(isScanningPorts = true, portScanError = null) }
             try {
                 val ports = repository.scanDevicePorts(scanTarget)
-                val updatedDevice = repository.getDevice(deviceIp)
-                if (ports == null) {
+                val updatedDevice = repository.getDevice(deviceIp)?.takeIf { sameObservedEndpoint(it, scanTarget) }
+                if (ports == null || updatedDevice == null) {
                     _uiState.update {
                         it.copy(
                             device = updatedDevice,
+                            openPorts = updatedDevice?.openPorts.orEmpty(),
+                            hasScannedPorts = (updatedDevice?.portsScannedAt ?: 0L) > 0L,
                             portScanError = "Сеть или состояние устройства изменились во время проверки. Результат не считается актуальным — запустите сканирование ещё раз."
                         )
                     }
@@ -101,21 +105,25 @@ class DeviceDetailViewModel(
     }
 
     fun toggleFavorite() {
+        if (_uiState.value.isSaving || _uiState.value.device?.let(::canPersistDeviceIdentity) != true) return
         _uiState.update { it.copy(isFavorite = !it.isFavorite) }
         saveCustomization()
     }
 
     fun toggleWatched() {
+        if (_uiState.value.isSaving || _uiState.value.device?.let(::canPersistDeviceIdentity) != true) return
         _uiState.update { it.copy(isWatched = !it.isWatched) }
         saveCustomization()
     }
 
     fun saveCustomization() {
+        if (_uiState.value.isSaving || _uiState.value.device?.let(::canPersistDeviceIdentity) != true) return
         viewModelScope.launch {
             val device = _uiState.value.device ?: return@launch
             _uiState.update { it.copy(isSaving = true, saveError = null) }
             try {
                 val state = _uiState.value
+                check(repository.getDevice(deviceIp)?.let { sameObservedEndpoint(it, device) } == true)
                 repository.updateDeviceCustomization(
                     device.stableId,
                     DeviceCustomization(
@@ -126,10 +134,10 @@ class DeviceDetailViewModel(
                         firstSeen = device.firstSeen
                     )
                 )
-                val updated = repository.getDevice(deviceIp)
+                val updated = repository.getDevice(deviceIp)?.takeIf { sameObservedEndpoint(it, device) }
                 _uiState.update {
                     it.copy(
-                        device = updated ?: device,
+                        device = updated,
                         isSaving = false
                     )
                 }

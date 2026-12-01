@@ -18,7 +18,8 @@ data class WolProfile(
     val name: String,
     val mac: String,
     val broadcastIp: String = "255.255.255.255",
-    val port: Int = 9
+    val port: Int = 9,
+    val networkScope: String? = null
 )
 
 class WolProfiles(private val context: Context) {
@@ -36,7 +37,8 @@ class WolProfiles(private val context: Context) {
                     name = o.optString("name"),
                     mac = o.optString("mac"),
                     broadcastIp = o.optString("broadcastIp", "255.255.255.255"),
-                    port = o.optInt("port", 9)
+                    port = o.optInt("port", 9),
+                    networkScope = o.optString("networkScope").takeIf { it.isNotBlank() }
                 )
             }
         } catch (_: Exception) {
@@ -54,6 +56,7 @@ class WolProfiles(private val context: Context) {
                     put("mac", p.mac)
                     put("broadcastIp", p.broadcastIp)
                     put("port", p.port)
+                    p.networkScope?.let { put("networkScope", it) }
                 })
             }
             prefs[KEY] = arr.toString()
@@ -75,6 +78,7 @@ class WolProfiles(private val context: Context) {
                 put("mac", profile.mac)
                 put("broadcastIp", profile.broadcastIp)
                 put("port", profile.port)
+                profile.networkScope?.let { put("networkScope", it) }
             })
             val arr = JSONArray()
             current.forEach { arr.put(it) }
