@@ -29,9 +29,18 @@ internal object DeviceTypeClassifier {
         val open = ports.toSet()
         val scores = DeviceType.values().associateWith { 0 }.toMutableMap()
         val evidence = DeviceType.values().associateWith { mutableListOf<String>() }
+        val strong = mutableSetOf<DeviceType>()
+        val portScores = mutableMapOf<DeviceType, Int>()
 
         fun add(type: DeviceType, points: Int, signal: String) {
-            scores[type] = (scores[type] ?: 0) + points
+            val isPort = signal.startsWith("port:")
+            val contribution = if (isPort) {
+                minOf(points, (35 - (portScores[type] ?: 0)).coerceAtLeast(0))
+            } else points
+            if (contribution == 0) return
+            if (isPort) portScores[type] = (portScores[type] ?: 0) + contribution
+            if (!isPort && contribution >= 40) strong += type
+            scores[type] = (scores[type] ?: 0) + contribution
             evidence.getValue(type).add(signal)
         }
 
@@ -66,26 +75,26 @@ internal object DeviceTypeClassifier {
 
         when {
             "synology" in maker || "qnap" in maker || "terramaster" in maker ->
-                add(DeviceType.NAS, 48, "vendor:nas")
+                add(DeviceType.NAS, 32, "vendor:nas")
             listOf("hikvision", "dahua", "reolink", "axis communications").any { it in maker } ->
-                add(DeviceType.CAMERA, 45, "vendor:camera")
+                add(DeviceType.CAMERA, 32, "vendor:camera")
             listOf("brother", "epson", "canon").any { it in maker } ->
                 add(DeviceType.PRINTER, 38, "vendor:printer")
             listOf("mikrotik", "ubiquiti", "tp-link", "netgear", "asus", "cisco", "linksys", "d-link").any { it in maker } ->
                 add(DeviceType.ROUTER, 24, "vendor:network")
         }
 
-        if (9100 in open) add(DeviceType.PRINTER, 62, "port:9100")
-        if (631 in open) add(DeviceType.PRINTER, 42, "port:631")
+        if (9100 in open) add(DeviceType.PRINTER, 32, "port:9100")
+        if (631 in open) add(DeviceType.PRINTER, 28, "port:631")
         if (515 in open) add(DeviceType.PRINTER, 30, "port:515")
 
-        if (8008 in open || 8009 in open) add(DeviceType.TV, 48, "port:cast")
+        if (8008 in open || 8009 in open) add(DeviceType.TV, 24, "port:cast")
         if (7000 in open) add(DeviceType.TV, 22, "port:7000")
 
         if (5000 in open || 5001 in open) add(DeviceType.NAS, 34, "port:nas-web")
         if (2049 in open || 548 in open) add(DeviceType.NAS, 24, "port:file-sharing")
 
-        if (554 in open || 8554 in open) add(DeviceType.CAMERA, 38, "port:rtsp")
+        if (554 in open || 8554 in open) add(DeviceType.CAMERA, 25, "port:rtsp")
         if (37777 in open || 8000 in open) add(DeviceType.CAMERA, 22, "port:camera-control")
 
         if (3389 in open) add(DeviceType.PC, 38, "port:rdp")
@@ -182,7 +191,13 @@ internal object DeviceTypeClassifier {
         val runnerUp = ranked.getOrNull(1)?.value ?: 0
         val margin = best.value - runnerUp
 
-        if (best.value < MINIMUM_SCORE || margin < MINIMUM_MARGIN) {
+        // Generic port/service combinations must not establish a hardware type.
+        // A narrow manufacturer + matching service pair is a lower-confidence exception.
+        val vendorAndService = best.key in setOf(DeviceType.PRINTER, DeviceType.NAS, DeviceType.CAMERA) &&
+            evidence.getValue(best.key).any { it.startsWith("vendor:") } &&
+            (portScores[best.key] ?: 0) >= 24
+        if (best.value < MINIMUM_SCORE || margin < MINIMUM_MARGIN ||
+            (best.key !in strong && !vendorAndService)) {
             return Result(DeviceType.UNKNOWN, 0, emptyList())
         }
 
@@ -191,8 +206,9 @@ internal object DeviceTypeClassifier {
         // A single family is not independent corroboration, even with many ports.
         val maxConfidence = when {
             families.size == 1 -> 72
+            best.key !in strong -> 72
             families.all { it in setOf("hostname", "dns-sd", "ssdp", "http") } -> 82
-            else -> 96
+            else -> 90
         }
         val confidence = (42 + best.value / 2 + margin / 4).coerceIn(45, maxConfidence)
         return Result(best.key, confidence, signals)

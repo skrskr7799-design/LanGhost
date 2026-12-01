@@ -25,7 +25,7 @@ class DeviceTypeClassifierTest {
         assertTrue(phone.confidence >= 45)
         assertEquals(DeviceType.NAS, nas.type)
         assertEquals(DeviceType.PRINTER, printer.type)
-        assertEquals(DeviceType.TV, television.type)
+        assertEquals(DeviceType.UNKNOWN, television.type)
     }
 
     @Test
@@ -150,6 +150,24 @@ class DeviceTypeClassifierTest {
         assertEquals(DeviceType.UNKNOWN, classifyLabel(evidence = listOf(
             ProtocolEvidence(ProtocolEvidenceSource.SSDP, friendlyName = "iPhone")
         )).type)
+    }
+
+    @Test fun genericPortClustersAndSharedServicesDoNotEstablishHardwareType() {
+        listOf(
+            listOf(9100), listOf(8008, 8009, 7000), listOf(5000, 5001, 2049, 548),
+            listOf(554, 8554, 8000, 37777), listOf(3389, 5985, 445)
+        ).forEach { ports ->
+            assertEquals(ports.toString(), DeviceType.UNKNOWN,
+                DeviceTypeClassifier.classify("", "", ports, false).type)
+        }
+        val media = ProtocolEvidence(ProtocolEvidenceSource.SSDP,
+            deviceType = "urn:schemas-upnp-org:device:MediaServer:1")
+        assertEquals(DeviceType.UNKNOWN, DeviceTypeClassifier.classify("", "", listOf(5000, 2049),
+            false, protocolEvidence = listOf(media)).type)
+        val printer = DeviceTypeClassifier.classify("", "Brother", listOf(9100), false)
+        assertEquals(DeviceType.PRINTER, printer.type)
+        assertTrue(printer.confidence <= 72)
+        assertEquals(DeviceType.UNKNOWN, DeviceTypeClassifier.classify("", "Synology", emptyList(), false).type)
     }
 
     @Test fun recognizesSpecificServerAndRouterPlatformHints() {

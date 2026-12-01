@@ -410,6 +410,21 @@ class DeviceEnrichmentEngineTest {
         assertFalse(fresh.isWatched)
     }
 
+    @Test fun absentOrRandomMacDoesNotInventVendorOrPreventProductIdentification() = runBlocking {
+        val engine = DeviceEnrichmentEngine({ _, _ -> DeviceCustomization() }, { "" },
+            { error("Must not look up an absent or locally administered MAC") })
+        val product = ProtocolEvidence(ProtocolEvidenceSource.DNS_SD, serviceName = "Galaxy Tab S10")
+        for (mac in listOf("", "02:11:22:33:44:55")) {
+            val result = engine.enrich(ip = "10.0.0.5", mac = mac, bssid = "",
+                networkScope = "scope", legacyNetworkScope = "scope", localIp = "10.0.0.2",
+                gateway = "10.0.0.1", protocolEvidence = listOf(product),
+                existing = null, existingByStableId = null, now = 100)
+            assertEquals(if (mac.isBlank()) "" else "Random MAC", result.vendor)
+            assertEquals(DeviceType.TABLET, result.deviceType)
+            assertEquals("Android", result.osGuess)
+        }
+    }
+
     @Test fun currentProtocolEvidenceDrivesClassificationAndStaleEvidenceDoesNot() = runBlocking {
         val engine = DeviceEnrichmentEngine({ _, _ -> DeviceCustomization() }, { "" }, { "" })
         val evidence = com.langhost.data.model.ProtocolEvidence(

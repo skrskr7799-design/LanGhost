@@ -79,7 +79,12 @@ internal class DeviceEnrichmentEngine(
 
         // Do not use reverse DNS in the scan hot path; bounded NetBIOS + cached fallback only.
         val hostname = resolveHostname(ip).ifBlank { previous?.hostname.orEmpty() }
-        val vendor = if (randomMac) "Random MAC" else lookupVendor(macFinal)
+        // An absent or locally administered MAC cannot establish an OUI owner.
+        val vendor = when {
+            randomMac -> "Random MAC"
+            macFinal.isBlank() -> ""
+            else -> lookupVendor(macFinal)
+        }
         val ports = previousEndpoint?.openPorts.orEmpty()
         val httpFingerprint = previousEndpoint?.httpFingerprint.orEmpty()
         val currentProtocolEvidence = (if (replaceProtocolEvidence) protocolEvidence else previousEndpoint?.protocolEvidence.orEmpty() + protocolEvidence)

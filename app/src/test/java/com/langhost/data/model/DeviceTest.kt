@@ -100,7 +100,7 @@ class DeviceTest {
     @Test
     fun deviceClassificationUsesKnownSignals() {
         assertEquals(DeviceType.ROUTER, Device.guessType(emptyList(), "", "", true))
-        assertEquals(DeviceType.PRINTER, Device.guessType(listOf(9100), "", "", false))
+        assertEquals(DeviceType.UNKNOWN, Device.guessType(listOf(9100), "", "", false))
         assertEquals("Unknown", Device.guessOs(listOf(3389), "", ""))
     }
 
@@ -117,6 +117,18 @@ class DeviceTest {
         val updated = Device(ip = "10.0.0.2", hostname = "windows-pc").withUpdatedPorts(listOf(5985))
         assertEquals("Windows", updated.osGuess)
         assertTrue(updated.platformEvidence.contains("port:winrm"))
+    }
+
+    @Test fun explicitProtocolProductHintsAndGenericBannersAreDistinguished() {
+        val android = ProtocolEvidence(ProtocolEvidenceSource.SSDP, model = "Android TV", isUpnpDescription = true)
+        val linuxBanner = ProtocolEvidence(ProtocolEvidenceSource.SSDP, server = "Linux/5.0 UPnP/1.0")
+        val windowsBanner = linuxBanner.copy(server = "Windows/10 UPnP/1.0")
+        val iphone = ProtocolEvidence(ProtocolEvidenceSource.DNS_SD, serviceName = "iPhone")
+        assertEquals("Android", Device.guessOs(emptyList(), "", "", protocolEvidence = listOf(android, linuxBanner)))
+        assertEquals("Unknown", Device.guessOs(emptyList(), "", "", protocolEvidence = listOf(android, windowsBanner)))
+        assertEquals("Unknown", Device.guessOs(emptyList(), "", "", protocolEvidence = listOf(linuxBanner)))
+        assertEquals("iOS / iPadOS", Device.guessOs(emptyList(), "", "", protocolEvidence = listOf(iphone)))
+        assertEquals("Unknown", Device.guessOs(emptyList(), "", "", protocolEvidence = listOf(android, iphone)))
     }
 
     @Test fun virtualAdapterHintDoesNotAssertGuestOperatingSystem() {
