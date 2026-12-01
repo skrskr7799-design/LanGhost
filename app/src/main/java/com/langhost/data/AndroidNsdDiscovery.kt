@@ -15,6 +15,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.Inet6Address
@@ -50,8 +52,17 @@ internal class AndroidNsdDiscovery(context: Context) {
         val pendingResolutions = AtomicInteger(0)
         val multicastLock = acquireMulticastLockIfRequired()
 
+        val legacyQueue = Channel<LegacyRequest>(64)
         try {
             val startedTypes = coroutineScope {
+                val worker = launch {
+                    for (request in legacyQueue) {
+                        val finished = CompletableDeferred<Unit>()
+                        resolveServiceLegacy(request.service, request.key, request.generation, results, finished)
+                        finished.await()
+                    }
+                }
+                try {
                 SERVICE_TYPES.map { serviceType ->
                     async {
                         discoverServiceType(
@@ -59,10 +70,15 @@ internal class AndroidNsdDiscovery(context: Context) {
                             activeNetwork = activeNetwork,
                             results = results,
                             activeInfoCallbacks = activeInfoCallbacks,
-                            pendingResolutions = pendingResolutions
+                            pendingResolutions = pendingResolutions,
+                            legacyQueue = legacyQueue
                         )
                     }
                 }.awaitAll()
+                } finally {
+                    legacyQueue.close()
+                    worker.cancel()
+                }
             }
             val resolved = results.addresses()
             DiscoverySourceResult(
@@ -96,7 +112,8 @@ internal class AndroidNsdDiscovery(context: Context) {
         activeNetwork: Network?,
         results: NsdResolutionResults,
         activeInfoCallbacks: NsdCallbackRegistry<NsdManager.ServiceInfoCallback>,
-        pendingResolutions: AtomicInteger
+        pendingResolutions: AtomicInteger,
+        legacyQueue: Channel<LegacyRequest>
     ): Boolean {
         val started = CompletableDeferred<Boolean>()
         val stopped = CompletableDeferred<Unit>()
@@ -117,17 +134,17 @@ internal class AndroidNsdDiscovery(context: Context) {
                         serviceName = ProtocolEvidence.sanitize(service.serviceName)
                     )
                 ) ?: return
-                if (pendingResolutions.incrementAndGet() > (if (supportsServiceInfoCallbacks()) MAX_PENDING_RESOLUTIONS else 1)) {
+                if (!supportsServiceInfoCallbacks()) {
+                    if (legacyQueue.trySend(LegacyRequest(service, key, generation)).isFailure) results.resolutionFailed()
+                    return
+                }
+                if (pendingResolutions.incrementAndGet() > MAX_PENDING_RESOLUTIONS) {
                     pendingResolutions.decrementAndGet()
                     results.resolutionFailed()
                     return
                 }
 
-                if (supportsServiceInfoCallbacks()) {
-                    registerResolvedServiceCallback(service, key, generation, results, activeInfoCallbacks, pendingResolutions)
-                } else {
-                    resolveServiceLegacy(service, key, generation, results, pendingResolutions)
-                }
+                registerResolvedServiceCallback(service, key, generation, results, activeInfoCallbacks, pendingResolutions)
             }
 
             override fun onServiceLost(service: NsdServiceInfo) {
@@ -229,12 +246,14 @@ internal class AndroidNsdDiscovery(context: Context) {
         }
     }
 
+    private data class LegacyRequest(val service: NsdServiceInfo, val key: String, val generation: Long)
+
     private fun resolveServiceLegacy(
         service: NsdServiceInfo,
         serviceKey: String,
         generation: Long,
         results: NsdResolutionResults,
-        pendingResolutions: AtomicInteger
+        finished: CompletableDeferred<Unit>
     ) {
         try {
             @Suppress("DEPRECATION")
@@ -242,18 +261,18 @@ internal class AndroidNsdDiscovery(context: Context) {
                 override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
                     results.resolutionFailed()
                     results.serviceLost(serviceKey, generation)
-                    pendingResolutions.decrementAndGet()
+                    finished.complete(Unit)
                 }
 
                 override fun onServiceResolved(resolved: NsdServiceInfo) {
-                    pendingResolutions.decrementAndGet()
                     @Suppress("DEPRECATION")
                     results.resolved(serviceKey, generation, resolvedAddresses(listOfNotNull(resolved.host)))
+                    finished.complete(Unit)
                 }
             })
         } catch (_: Exception) {
             results.resolutionFailed()
-            pendingResolutions.decrementAndGet()
+            finished.complete(Unit)
         }
     }
 

@@ -9,3 +9,5 @@ Pending: identification pipeline audit, stable diagnostic panels, regression cov
 LG-11.2A first pass: DNS-SD discovery window 3s plus 1s resolution grace; modern callback limit 16, legacy resolution limited to one outstanding request (excess announcements currently dropped, queue pending). Added RAOP, ADB TLS connect, workstation and printer service discovery. No classification changes. Physical validation pending; reverse DNS and service-name selection remain pending.
 
 LG-11.2A second pass: use a unique sanitized DNS-SD instance label as display-name fallback, without changing hostname or identity. Conflicting/opaque labels fall back to vendor/IP. Added unit tests. Privacy masking of display labels must be verified before release. Legacy queue and reverse DNS pending.
+
+LG-11.2A third pass: legacy DNS-SD uses bounded 64-entry channel and one sequential resolution worker. Worker cancelled at discovery deadline; outstanding platform callbacks may still arrive, and queued requests may remain unresolved. Modern path unchanged. Reverse DNS pending.
