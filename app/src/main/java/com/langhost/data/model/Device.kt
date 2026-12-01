@@ -59,8 +59,21 @@ data class Device(
         get() = when {
             nickname.isNotBlank() -> nickname
             hostname.isNotBlank() && hostname != ip -> hostname
+            advertisedName.isNotBlank() -> advertisedName
             vendor.isNotBlank() && vendor != "Random MAC" -> vendor
             else -> ip
+        }
+
+    /** A service instance label, not a verified hostname or hardware identity. */
+    val advertisedName: String
+        get() {
+            val names = protocolEvidence.asSequence()
+                .filter { it.source == ProtocolEvidenceSource.DNS_SD }
+                .map { ProtocolEvidence.sanitize(it.serviceName) }
+                .filter { it.isNotBlank() && it != ip && !it.startsWith("_") }
+                .filterNot { it.matches(Regex("(?i)[0-9a-f]{12,}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) }
+                .distinct().toList()
+            return names.singleOrNull().orEmpty()
         }
 
     val platformEvidence: List<String> get() = PlatformAssessment.assess(hostname, openPorts, httpFingerprint, protocolEvidence).signals
