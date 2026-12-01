@@ -96,6 +96,62 @@ class DeviceTypeClassifierTest {
         assertEquals(DeviceType.PRINTER, device.deviceType)
     }
 
+    private fun classifyLabel(host: String = "", evidence: List<ProtocolEvidence> = emptyList()) =
+        DeviceTypeClassifier.classify(host, "", emptyList(), false, protocolEvidence = evidence)
+
+    private fun dnsLabel(label: String, service: String = "_workstation._tcp.") =
+        ProtocolEvidence(ProtocolEvidenceSource.DNS_SD, serviceType = service, serviceName = label)
+
+    private fun upnpModel(model: String, name: String = "") =
+        ProtocolEvidence(ProtocolEvidenceSource.SSDP, friendlyName = name, model = model, isUpnpDescription = true)
+
+    @Test fun genericAndroidAndAdbDoNotEstablishPhoneType() {
+        assertEquals(DeviceType.UNKNOWN, classifyLabel("Android").type)
+        assertEquals(DeviceType.UNKNOWN, classifyLabel("Android-a1b2c3",
+            listOf(dnsLabel("Android", "_adb-tls-connect._tcp."))).type)
+        assertEquals(DeviceType.UNKNOWN, classifyLabel(evidence = listOf(dnsLabel("Generic workstation"))).type)
+    }
+
+    @Test fun distinguishesExplicitMobileFormFactors() {
+        listOf("Galaxy Tab S10", "Android-Pixel-Tablet", "Redmi Pad", "SM-X400", "iPad")
+            .forEach { assertEquals(it, DeviceType.TABLET, classifyLabel(it).type) }
+        listOf("iPhone-Roman", "Galaxy-S24", "SM-S921B", "Pixel-8", "Redmi Note 13")
+            .forEach { assertEquals(it, DeviceType.PHONE, classifyLabel(it).type) }
+        assertEquals(DeviceType.TV, classifyLabel(evidence = listOf(upnpModel("Android TV"))).type)
+    }
+
+    @Test fun usesNamesAndModelsWithoutPortScan() {
+        listOf(
+            dnsLabel("Roman iPhone", "_raop._tcp.") to DeviceType.PHONE,
+            dnsLabel("Galaxy Tab S10") to DeviceType.TABLET,
+            dnsLabel("MacBook Pro") to DeviceType.LAPTOP,
+            upnpModel("SM-X400") to DeviceType.TABLET,
+            upnpModel("Bravia Smart TV") to DeviceType.TV,
+            upnpModel("DiskStation DS224") to DeviceType.NAS,
+            upnpModel("LaserJet Pro") to DeviceType.PRINTER,
+            upnpModel("Shelly Plus") to DeviceType.IOT
+        ).forEach { (evidence, expected) ->
+            val result = classifyLabel(evidence = listOf(evidence))
+            assertEquals(evidence.toString(), expected, result.type)
+            assertTrue(result.confidence <= 72)
+        }
+    }
+
+    @Test fun repeatedOrContradictorySelfReportedEvidenceIsBounded() {
+        val name = dnsLabel("Living room TV", "_googlecast._tcp.")
+        val one = classifyLabel(evidence = listOf(name))
+        val repeated = classifyLabel(evidence = List(30) { name })
+        assertEquals(one, repeated)
+        val combined = classifyLabel("Smart-TV", listOf(name, upnpModel("Bravia Smart TV")))
+        assertEquals(DeviceType.TV, combined.type)
+        assertTrue(combined.confidence <= 82)
+        assertEquals(DeviceType.UNKNOWN,
+            classifyLabel(evidence = listOf(dnsLabel("iPhone"), upnpModel("Galaxy Tab"))).type)
+        assertEquals(DeviceType.UNKNOWN, classifyLabel(evidence = listOf(
+            ProtocolEvidence(ProtocolEvidenceSource.SSDP, friendlyName = "iPhone")
+        )).type)
+    }
+
     @Test fun recognizesSpecificServerAndRouterPlatformHints() {
         assertEquals(DeviceType.SERVER, DeviceTypeClassifier.classify("", "", emptyList(), false, "Proxmox Virtual Environment").type)
         assertEquals(DeviceType.ROUTER, DeviceTypeClassifier.classify("", "", emptyList(), false, "OpenWrt").type)

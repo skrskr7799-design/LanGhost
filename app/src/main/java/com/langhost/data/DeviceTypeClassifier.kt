@@ -44,10 +44,9 @@ internal object DeviceTypeClassifier {
             }) add(type, points, signal)
         }
 
-        hostMatch(DeviceType.PHONE, 52, "hostname:phone",
-            "iphone", "android", "pixel", "oneplus", "galaxy-s", "redmi", "phone")
-        hostMatch(DeviceType.TABLET, 55, "hostname:tablet",
-            "ipad", "tablet", "galaxy-tab", "lenovo-tab", "fire-tablet")
+        val hostProducts = productLabelTypes(host)
+        if (DeviceType.PHONE in hostProducts) add(DeviceType.PHONE, 52, "hostname:phone")
+        if (DeviceType.TABLET in hostProducts) add(DeviceType.TABLET, 55, "hostname:tablet")
         hostMatch(DeviceType.TV, 55, "hostname:tv",
             "smart-tv", "smarttv", "webos", "bravia", "chromecast", "firetv", "roku", "apple-tv", "shield-tv")
         hostMatch(DeviceType.LAPTOP, 52, "hostname:laptop",
@@ -126,13 +125,17 @@ internal object DeviceTypeClassifier {
                         "_ipp._tcp", "_ipps._tcp", "_printer._tcp", "_pdl-datastream._tcp" ->
                             protocol(item.source, DeviceType.PRINTER, 55, "dns-sd:print")
                         "_googlecast._tcp" -> protocol(item.source, DeviceType.TV, 44, "dns-sd:cast")
-                        "_airplay._tcp" -> protocol(item.source, DeviceType.TV, 24, "dns-sd:airplay")
+                        "_airplay._tcp", "_raop._tcp" -> protocol(item.source, DeviceType.TV, 24, "dns-sd:airplay")
+                        "_workstation._tcp" -> protocol(item.source, DeviceType.PC, 20, "dns-sd:workstation")
                         "_smb._tcp", "_afpovertcp._tcp", "_nfs._tcp" ->
                             protocol(item.source, DeviceType.NAS, 18, "dns-sd:files")
                         "_rtsp._tcp" -> protocol(item.source, DeviceType.CAMERA, 24, "dns-sd:rtsp")
                         "_ssh._tcp" -> protocol(item.source, DeviceType.SERVER, 18, "dns-sd:ssh")
                         "_hap._tcp", "_matter._tcp", "_matterc._udp" ->
                             protocol(item.source, DeviceType.IOT, 45, "dns-sd:home")
+                    }
+                    productLabelTypes(item.serviceName).forEach { type ->
+                        protocol(item.source, type, 50, "dns-sd:device-name")
                     }
                 }
                 ProtocolEvidenceSource.SSDP -> {
@@ -148,6 +151,16 @@ internal object DeviceTypeClassifier {
                             protocol(item.source, DeviceType.PRINTER, 50, "ssdp:printer")
                         Regex("urn:schemas-upnp-org:device:digitalsecuritycamera:[0-9]+").matches(type) ->
                             protocol(item.source, DeviceType.CAMERA, 52, "ssdp:camera")
+                    }
+                    // Only description records carry actual UPnP names/models;
+                    // protocol headers and generic manufacturer names are not product identities.
+                    if (item.isUpnpDescription) {
+                        productLabelTypes(item.friendlyName).forEach { kind ->
+                            protocol(item.source, kind, 48, "ssdp:device-name")
+                        }
+                        productLabelTypes(item.model).forEach { kind ->
+                            protocol(item.source, kind, 58, "ssdp:product-model")
+                        }
                     }
                     // Manufacturer/model are hints only, not a verified MAC assignment.
                     val model = (item.manufacturer + " " + item.model).lowercase()
@@ -176,9 +189,41 @@ internal object DeviceTypeClassifier {
         val signals = evidence.getValue(best.key).distinct()
         val families = signals.map { it.substringBefore(':') }.toSet()
         // A single family is not independent corroboration, even with many ports.
-        val maxConfidence = if (families.size == 1) 72 else 96
+        val maxConfidence = when {
+            families.size == 1 -> 72
+            families.all { it in setOf("hostname", "dns-sd", "ssdp", "http") } -> 82
+            else -> 96
+        }
         val confidence = (42 + best.value / 2 + margin / 4).coerceIn(45, maxConfidence)
         return Result(best.key, confidence, signals)
+    }
+
+    /**
+     * Product/form-factor hints from self-reported labels. Generic OS names,
+     * brands, ADB, AirPlay and workstation services do not establish hardware type.
+     * Token boundaries avoid matches inside unrelated words.
+     */
+    private fun productLabelTypes(raw: String): Set<DeviceType> {
+        val label = raw.take(256).lowercase(java.util.Locale.ROOT)
+            .replace(Regex("[_\\s-]+"), " ").trim()
+        fun has(pattern: String): Boolean =
+            Regex("(?<![a-z0-9])(?:$pattern)(?![a-z0-9])").containsMatchIn(label)
+        val types = linkedSetOf<DeviceType>()
+        val tablet = has("ipad(?:[0-9]+)?|tablet|galaxy tab|lenovo tab|fire tablet|pixel tablet|redmi pad|xiaomi pad|oneplus pad|sm [xt][0-9]{3,4}[a-z0-9]*")
+        if (tablet) types += DeviceType.TABLET
+        if (has("iphone(?:[0-9]+)?|phone|smartphone|galaxy [saz][0-9]+[a-z0-9]*|galaxy (fold|flip)|sm [sagf][0-9]{3,4}[a-z0-9]*") ||
+            (!tablet && has("pixel [0-9]+[a-z0-9]*|pixel fold|oneplus [0-9]+[a-z0-9]*|oneplus nord|redmi note|redmi [0-9]+[a-z0-9]*"))) {
+            types += DeviceType.PHONE
+        }
+        if (has("smart ?tv|android tv|google tv|apple tv|fire ?tv|bravia|webos|chromecast|shield tv|roku tv|tv")) types += DeviceType.TV
+        if (has("macbook(?:air|pro)?|thinkpad|laptop|notebook")) types += DeviceType.LAPTOP
+        if (has("desktop|workstation|windows pc|gaming pc|imac|mac mini")) types += DeviceType.PC
+        if (has("diskstation|synology|qnap|terramaster|nas")) types += DeviceType.NAS
+        if (has("printer|laserjet|officejet|print server")) types += DeviceType.PRINTER
+        if (has("ipcam|ip camera|camera|nvr|hikvision|dahua|reolink")) types += DeviceType.CAMERA
+        if (has("proxmox|homeserver|home server|hypervisor|docker host|truenas server")) types += DeviceType.SERVER
+        if (has("smart plug|smart bulb|smartbulb|shelly|tasmota|esp32|esp8266")) types += DeviceType.IOT
+        return types
     }
 
     private const val MINIMUM_SCORE = 40

@@ -452,11 +452,13 @@ private fun typeEvidenceLabel(signal: String): String = when {
     signal.startsWith("http:") -> "HTTP-отпечаток"
     signal.startsWith("dns-sd:") -> "DNS-SD: " + when (signal.substringAfter(':')) {
         "print" -> "печать"; "cast" -> "Cast"; "airplay" -> "AirPlay"; "files" -> "файловый сервис"
-        "rtsp" -> "RTSP"; "ssh" -> "SSH"; "home" -> "умный дом"; else -> "сервис"
+        "rtsp" -> "RTSP"; "ssh" -> "SSH"; "home" -> "умный дом"
+        "workstation" -> "рабочая станция"; "device-name" -> "объявленное имя"; else -> "сервис"
     }
     signal.startsWith("ssdp:") -> "UPnP: " + when (signal.substringAfter(':')) {
         "gateway" -> "шлюз"; "renderer" -> "медиаплеер"; "media-server" -> "медиасервер"
-        "printer" -> "печать"; "camera", "camera-model" -> "камера"; "nas-model" -> "модель NAS"; else -> "устройство"
+        "printer" -> "печать"; "camera", "camera-model" -> "камера"; "nas-model" -> "модель NAS"
+        "device-name" -> "объявленное имя"; "product-model" -> "модель устройства"; else -> "устройство"
     }
     else -> "Сетевой признак"
 }
