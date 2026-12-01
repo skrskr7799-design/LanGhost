@@ -2,6 +2,15 @@ name: Release APK
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Expected stable tag, e.g. v1.0.1"
+        required: true
+        type: string
+      previous_version_code:
+        description: "Highest previously published versionCode (v1.0.0 = 5)"
+        required: true
+        type: number
 
 permissions:
   contents: read
@@ -61,6 +70,8 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.LANGHOST_KEYSTORE_BASE64 }}
           KS_PASSWORD: ${{ secrets.LANGHOST_KEYSTORE_PASSWORD }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          PREVIOUS_CODE: ${{ inputs.previous_version_code }}
         run: |
           set -euo pipefail
           test -n "$KEYSTORE_BASE64"
@@ -70,12 +81,15 @@ jobs:
           trap 'rm -f "$ks"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ks"
           tools="$ANDROID_HOME/build-tools/35.0.0"
+          [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$ ]]
+          [[ "$PREVIOUS_CODE" =~ ^[0-9]+$ ]]
+          apk="dist/LanGhost-${RELEASE_TAG#v}.apk"
           mkdir -p dist
           "$tools/zipalign" -p -f 4 app/build/outputs/apk/release/app-release-unsigned.apk dist/aligned.apk
-          "$tools/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias langhost --ks-pass env:KS_PASSWORD --key-pass env:KS_PASSWORD --out dist/LanGhost-1.0.0.apk dist/aligned.apk
+          "$tools/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias langhost --ks-pass env:KS_PASSWORD --key-pass env:KS_PASSWORD --out "$apk" dist/aligned.apk
           rm dist/aligned.apk
-          "$tools/apksigner" verify --verbose --print-certs dist/LanGhost-1.0.0.apk
-          (cd dist && sha256sum LanGhost-1.0.0.apk > SHA256SUMS.txt)
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          python3 tools/release_metadata.py --aapt "$tools/aapt" --apk "$apk" --tag "$RELEASE_TAG" --previous-code "$PREVIOUS_CODE"
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
@@ -83,4 +97,5 @@ jobs:
           path: |
             dist/*.apk
             dist/SHA256SUMS.txt
+            dist/update.json
           if-no-files-found: error
