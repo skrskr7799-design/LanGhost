@@ -136,10 +136,11 @@ fun LanGhostNavHost(windowSizeClass: WindowSizeClass? = null) {
     val navigateTo: (String) -> Unit = { route ->
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
+                // A global destination must open its root, not restore a nested screen.
+                saveState = false
             }
             launchSingleTop = true
-            restoreState = true
+            restoreState = false
         }
     }
 
@@ -262,13 +263,13 @@ private fun AppNavGraph(
         }
         composable(Routes.SETTINGS) { SettingsScreen(onBack = { navController.popBackStack() }) }
         composable(Routes.NEARBY_WIFI) {
-            NearbyNetworksScreen(onBack = { navController.navigate(Routes.DASHBOARD) { launchSingleTop = true } })
+            NearbyNetworksScreen(onBack = { navController.popBackStack() })
         }
         composable(Routes.SECURITY) { SecurityScreen(onBack = { navController.popBackStack() }) }
         composable(Routes.UTILITIES) { UtilitiesScreen(onBack = { navController.popBackStack() }) }
         composable(Routes.TOPOLOGY) {
             TopologyScreen(
-                onBack = { navController.navigate(Routes.DASHBOARD) { launchSingleTop = true } },
+                onBack = { navController.popBackStack() },
                 onDeviceClick = { navController.navigate(Routes.deviceDetail(it)) }
             )
         }
