@@ -57,7 +57,7 @@ fun WolProfilesScreen(onBack: () -> Unit) {
             val ok = repository.sendWakePacket(profile.mac, profile.broadcastIp, profile.port, profile.networkScope)
             Toast.makeText(
                 context,
-                if (ok) "Пакет отправлен: ${profile.name}" else "Пакет не отправлен: проверьте локальную сеть, broadcast и VPN",
+                if (ok) "Пакет отправлен: ${PrivacyFormatter.savedProfileName(profile.name, mask)}" else "Пакет не отправлен: проверьте локальную сеть, broadcast и VPN",
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -282,7 +282,7 @@ private fun WolProfileRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(profile.name, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                Text(PrivacyFormatter.savedProfileName(profile.name, mask), fontWeight = FontWeight.SemiBold, color = TextPrimary)
                 Text(
                     PrivacyFormatter.mac(profile.mac, mask),
                     style = TechnicalTypography,
@@ -314,7 +314,7 @@ private fun WolDetailPanel(
                 Spacer(Modifier.weight(1f))
                 StatusBadge("READY TO SEND", StatusTone.Info)
             }
-            Text(profile.name, style = MaterialTheme.typography.headlineMedium, color = TextPrimary, fontWeight = FontWeight.Bold)
+            Text(PrivacyFormatter.savedProfileName(profile.name, mask), style = MaterialTheme.typography.headlineMedium, color = TextPrimary, fontWeight = FontWeight.Bold)
             HorizontalDivider(color = Border.copy(alpha = 0.7f))
             WolValue("MAC ADDRESS", PrivacyFormatter.mac(profile.mac, mask))
             WolValue("BROADCAST", PrivacyFormatter.ip(profile.broadcastIp, mask))

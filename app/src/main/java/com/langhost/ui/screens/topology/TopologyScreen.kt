@@ -121,7 +121,7 @@ fun TopologyScreen(
     val clock by rememberVisibleClock()
     val gateway = devices.firstOrNull { it.isGateway }
     val discoveredDevices = devices.filterNot { it.isGateway }
-        .sortedWith(compareByDescending<Device> { it.isOnline }.thenBy { it.displayName.lowercase() })
+        .sortedWith(compareByDescending<Device> { it.isOnline }.thenBy { PrivacyFormatter.deviceName(it, appSettings.maskNetworkIdentifiers).lowercase() })
     var presentation = remember { androidx.compose.runtime.mutableStateOf(TopologyPresentation.GRAPH) }
 
     Scaffold(

@@ -90,7 +90,7 @@ fun DevicesScreen(
                 query.isBlank() || listOf(PrivacyFormatter.deviceName(device, appSettings.maskNetworkIdentifiers), PrivacyFormatter.ip(device.ip, appSettings.maskNetworkIdentifiers), PrivacyFormatter.mac(device.mac, appSettings.maskNetworkIdentifiers), if(appSettings.maskNetworkIdentifiers) "" else device.hostname, device.vendor)
                     .any { it.contains(query, ignoreCase = true) }
             }
-            .sortedWith(compareByDescending<Device> { it.isGateway }.thenByDescending { it.isLocalDevice }.thenByDescending { it.isFavorite }.thenByDescending { it.isOnline }.thenBy { it.displayName.lowercase() })
+            .sortedWith(compareByDescending<Device> { it.isGateway }.thenByDescending { it.isLocalDevice }.thenByDescending { it.isFavorite }.thenByDescending { it.isOnline }.thenBy { PrivacyFormatter.deviceName(it, appSettings.maskNetworkIdentifiers).lowercase() })
             .toList()
     }
     LaunchedEffect(filteredDevices) {
@@ -470,7 +470,7 @@ private fun DeviceInventoryRow(device: Device, maskIdentifiers: Boolean, selecte
                     }
                     Text(role, style = MaterialTheme.typography.labelSmall, color = TextTertiary, maxLines = 1)
                 }
-                if (device.vendor.isNotBlank() && device.vendor != device.displayName) {
+                if (device.vendor.isNotBlank() && device.vendor != PrivacyFormatter.deviceName(device, maskIdentifiers)) {
                     Text(device.vendor, style = MaterialTheme.typography.labelSmall, color = TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }

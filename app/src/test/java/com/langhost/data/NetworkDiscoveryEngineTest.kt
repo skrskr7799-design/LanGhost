@@ -519,6 +519,51 @@ class NetworkDiscoveryEngineTest {
     }
 
     @Test
+    fun retainsUpnpDescriptionWhenDnsSdEvidenceFillsBudget() = runBlocking {
+        val dnsEvidence = ProtocolEvidence(
+            source = ProtocolEvidenceSource.DNS_SD,
+            serviceName = "Living Room Speaker"
+        )
+        val ssdpEvidence = ProtocolEvidence(
+            source = ProtocolEvidenceSource.SSDP,
+            friendlyName = "Living Room Speaker",
+            deviceType = "urn:schemas-upnp-org:device:MediaRenderer:1",
+            isUpnpDescription = true
+        )
+        val result = NetworkDiscoveryEngine(
+            probeHost = { _, _ -> false },
+            ensureCurrentNetworkScope = {}
+        ).discover(
+            localIp = "192.168.10.2",
+            gateway = "192.168.10.1",
+            netmask = "255.255.255.248",
+            arpEntries = emptyMap(),
+            networkScope = "scope-dual-protocol",
+            timeoutMs = 150,
+            maxTargets = 16,
+            maxConcurrency = 2,
+            discoverNsdServiceIps = {
+                DiscoverySourceResult(
+                    setOf("192.168.10.5"),
+                    DiscoverySourceStatus.RESPONDED,
+                    mapOf("192.168.10.5" to (1..30).map { dnsEvidence.copy(serviceName = "Service $it") })
+                )
+            },
+            discoverSsdpServiceIps = {
+                DiscoverySourceResult(
+                    setOf("192.168.10.5"),
+                    DiscoverySourceStatus.RESPONDED,
+                    mapOf("192.168.10.5" to listOf(ssdpEvidence))
+                )
+            }
+        )
+
+        val evidence = result.protocolEvidenceByIp.getValue("192.168.10.5")
+        assertEquals(ssdpEvidence, evidence.first())
+        assertEquals(24, evidence.size)
+    }
+
+    @Test
     fun includesOnlyInSubnetSsdpResponses() = runBlocking {
         val result = NetworkDiscoveryEngine(
             probeHost = { _, _ -> false },

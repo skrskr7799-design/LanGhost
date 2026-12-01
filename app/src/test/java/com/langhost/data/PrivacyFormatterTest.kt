@@ -30,6 +30,12 @@ class PrivacyFormatterTest {
     }
 
     @Test
+    fun masksSavedProfileNamesWithoutChangingStoredName() {
+        assertEquals("Устройство", PrivacyFormatter.savedProfileName("Personal TV", true))
+        assertEquals("Personal TV", PrivacyFormatter.savedProfileName("Personal TV", false))
+    }
+
+    @Test
     fun hidesAutomaticAdvertisedNamesAndModelsWhenMasking() {
         val device = com.langhost.data.model.Device(ip = "192.168.1.42", protocolEvidence = listOf(
             com.langhost.data.model.ProtocolEvidence(

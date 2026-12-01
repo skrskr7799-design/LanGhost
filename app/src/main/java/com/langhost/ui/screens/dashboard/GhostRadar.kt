@@ -83,7 +83,7 @@ internal fun GhostRadar(devices:List<Device>,scanning:Boolean,mask:Boolean,onDev
                         DeviceType.PRINTER -> Icons.Default.Print
                         else -> Icons.Default.Devices
                     }
-                    Icon(icon,PrivacyFormatter.deviceText(device.displayName,device,mask),tint=TextPrimary,modifier=Modifier.size(24.dp))
+                    Icon(icon,PrivacyFormatter.deviceName(device,mask),tint=TextPrimary,modifier=Modifier.size(24.dp))
                     if(device.isOnline) Box(Modifier.align(Alignment.BottomEnd).padding(4.dp).size(8.dp).background(Success,CircleShape))
                 }
             }

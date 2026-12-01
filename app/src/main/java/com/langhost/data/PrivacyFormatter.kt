@@ -41,6 +41,10 @@ object PrivacyFormatter {
         return result
     }
 
+    /** Saved WoL profile names may have originated from an advertised label. */
+    fun savedProfileName(name: String, enabled: Boolean): String =
+        if (enabled) "Устройство" else name
+
     fun deviceName(device: Device, enabled: Boolean): String {
         if (!enabled) return device.displayName
         // Advertised labels can embed personal names or arbitrary identifiers

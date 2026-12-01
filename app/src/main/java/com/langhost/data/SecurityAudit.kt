@@ -134,7 +134,7 @@ object SecurityAudit {
                     findings += SecurityFinding(
                         SecurityFinding.Severity.MEDIUM,
                         "Открыт TCP-порт 23 (обычно Telnet)",
-                        "${device.displayName} (${device.ip}): TCP handshake на порту 23 успешен, но протокол не идентифицирован. Если это Telnet, сеанс может передаваться без шифрования; проверьте назначение порта и ограничьте доступ."
+                        "${device.ip}: TCP handshake на порту 23 успешен, но протокол не идентифицирован. Если это Telnet, сеанс может передаваться без шифрования; проверьте назначение порта и ограничьте доступ."
                     )
                 }
                 if (445 in ports || 139 in ports) {
@@ -142,21 +142,21 @@ object SecurityAudit {
                     findings += SecurityFinding(
                         SecurityFinding.Severity.MEDIUM,
                         "Открыт TCP-порт $openSmbPorts (обычно SMB)",
-                        "${device.displayName} (${device.ip}): TCP handshake успешен, но протокол SMB не подтверждён fingerprinting-ом. Если порт используется SMB, проверьте общий доступ, обновления и правила firewall."
+                        "${device.ip}: TCP handshake успешен, но протокол SMB не подтверждён fingerprinting-ом. Если порт используется SMB, проверьте общий доступ, обновления и правила firewall."
                     )
                 }
                 if (3389 in ports) {
                     findings += SecurityFinding(
                         SecurityFinding.Severity.MEDIUM,
                         "Открыт TCP-порт 3389 (обычно RDP)",
-                        "${device.displayName} (${device.ip}): TCP handshake успешен, но протокол RDP не подтверждён fingerprinting-ом. Если это RDP, ограничьте доступ доверенными устройствами и используйте дополнительные меры защиты."
+                        "${device.ip}: TCP handshake успешен, но протокол RDP не подтверждён fingerprinting-ом. Если это RDP, ограничьте доступ доверенными устройствами и используйте дополнительные меры защиты."
                     )
                 }
                 if (80 in ports && device.isGateway && 443 !in ports) {
                     findings += SecurityFinding(
                         SecurityFinding.Severity.LOW,
                         "Открыт TCP-порт 80 на шлюзе",
-                        "${device.displayName} (${device.ip}): TCP handshake на порту 80 успешен, но HTTP-протокол и характер интерфейса не подтверждены. Порт 443 в этой проверке не открыт; это само по себе не доказывает отсутствие защищённого интерфейса."
+                        "${device.ip}: TCP handshake на порту 80 успешен, но HTTP-протокол и характер интерфейса не подтверждены. Порт 443 в этой проверке не открыт; это само по себе не доказывает отсутствие защищённого интерфейса."
                     )
                 }
             }
