@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.net.Uri
+import android.provider.Settings
 import androidx.biometric.BiometricManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
@@ -31,6 +33,8 @@ import com.langhost.LanGhostApp
 import com.langhost.data.update.ReleaseCheck
 import com.langhost.data.update.ApkDownloadState
 import com.langhost.data.update.ApkRejection
+import com.langhost.data.update.InstallNotice
+import com.langhost.data.update.installInProgress
 import com.langhost.data.update.UpdateNotice
 import com.langhost.data.update.UpdatePreferences
 import com.langhost.data.AppLockSettings
@@ -82,9 +86,18 @@ fun SettingsScreen(onBack: () -> Unit) {
     val updateCoordinator = remember(context) { (context.applicationContext as LanGhostApp).updateCoordinator }
     val updateState by updateCoordinator.state.collectAsState()
     val downloadState by updateCoordinator.downloadState.collectAsState()
+    val installNotice by updateCoordinator.installNotice.collectAsState()
     val updatePreferences by updateCoordinator.preferences.collectAsState(initial = UpdatePreferences(automatic = false, available = false))
     val scope = rememberCoroutineScope()
     var biometricError by remember { mutableStateOf<String?>(null) }
+
+    var installSettingsError by remember { mutableStateOf(false) }
+    val installerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        updateCoordinator.installerReturned()
+    }
+    val installPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        updateCoordinator.permissionSettingsReturned()
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -258,11 +271,37 @@ fun SettingsScreen(onBack: () -> Unit) {
                                     Text("Отменить")
                                 }
                             }
-                            ApkDownloadState.Verified -> Text("APK прошёл предварительную проверку: SHA-256, пакет, версия и сертификаты совпадают. Системная установка ещё не подключена.",
+                            ApkDownloadState.Verified -> {
+                                Text("APK прошёл предварительную проверку. Android проверит подпись при установке.",
+                                    style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                Button(onClick = {
+                                    scope.launch { updateCoordinator.install { intent -> installerLauncher.launch(intent) } }
+                                }, modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Primary)) {
+                                    Text("Установить обновление")
+                                }
+                                if (installNotice == InstallNotice.PERMISSION_REQUIRED) {
+                                    Text("Разрешите LanGhost установку приложений из этого источника в настройках Android. После возврата снова нажмите «Установить обновление».",
+                                        style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                    OutlinedButton(onClick = {
+                                        try {
+                                            installSettingsError = false
+                                            installPermissionLauncher.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                                Uri.parse("package:" + context.packageName)))
+                                        } catch (_: Exception) { installSettingsError = true }
+                                    }, modifier = Modifier.fillMaxWidth()) { Text("Открыть настройки Android") }
+                                }
+                            }
+                            ApkDownloadState.PreparingInstall -> {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Primary)
+                                Text("Повторная проверка APK перед установкой…", color = TextSecondary)
+                            }
+                            ApkDownloadState.InstallerOpen -> Text("Подтвердите обновление в системном установщике Android.",
                                 style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                             else -> {
                                 val error = when (download) {
                                     ApkDownloadState.Cancelled -> "Загрузка отменена"
+                                    ApkDownloadState.InstallNotCompleted -> "Установка не подтверждена. Скачайте APK повторно."
                                     ApkDownloadState.Failed -> "Загрузка не завершена. Повторите попытку."
                                     ApkDownloadState.IntegrityFailure -> "Размер или контрольная сумма не совпадают. Файл отклонён."
                                     is ApkDownloadState.VerificationFailed -> when (download.reason) {
@@ -281,8 +320,18 @@ fun SettingsScreen(onBack: () -> Unit) {
                             }
                         }
                     }
+                    val installationMessage = when (installNotice) {
+                        InstallNotice.UNSUPPORTED -> "В этой сборке установка APK не предусмотрена."
+                        InstallNotice.UNAVAILABLE -> "Не удалось открыть системный установщик. Проверьте настройки Android."
+                        InstallNotice.COMPLETED -> "Обновление установлено."
+                        else -> null
+                    }
+                    if (installationMessage != null) Text(installationMessage, color = TextSecondary,
+                        style = MaterialTheme.typography.bodySmall)
+                    if (installSettingsError) Text("Не удалось открыть настройки установки.", color = Danger,
+                        style = MaterialTheme.typography.bodySmall)
                     Button(onClick = updateCoordinator::checkManually,
-                        enabled = !updateState.checking && downloadState !is ApkDownloadState.Running && downloadState != ApkDownloadState.Verifying && updatePreferences.available,
+                        enabled = !updateState.checking && downloadState !is ApkDownloadState.Running && downloadState != ApkDownloadState.Verifying && !installInProgress(downloadState) && updatePreferences.available,
                         modifier = Modifier.fillMaxWidth(), shape = CutCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Primary)) {
                         Text("Проверить обновления")
