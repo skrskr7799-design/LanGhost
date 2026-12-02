@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.Surface
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
@@ -25,6 +26,9 @@ class MainActivity : FragmentActivity() {
             LanGhostTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     LockGate {
+                        LaunchedEffect(Unit) {
+                            (application as LanGhostApp).updateCoordinator.checkAutomatically()
+                        }
                         LanGhostNavHost(windowSizeClass = windowSizeClass)
                     }
                 }

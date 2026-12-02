@@ -27,6 +27,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.langhost.LanGhostApp
+import com.langhost.data.update.ReleaseCheck
+import com.langhost.data.update.UpdateNotice
+import com.langhost.data.update.UpdatePreferences
 import com.langhost.data.AppLockSettings
 import com.langhost.data.AppSettings
 import com.langhost.data.AppSettingsData
@@ -73,6 +77,9 @@ fun SettingsScreen(onBack: () -> Unit) {
     )
     val settings by viewModel.settings.collectAsState()
     val biometric by viewModel.biometricEnabled.collectAsState()
+    val updateCoordinator = remember(context) { (context.applicationContext as LanGhostApp).updateCoordinator }
+    val updateState by updateCoordinator.state.collectAsState()
+    val updatePreferences by updateCoordinator.preferences.collectAsState(initial = UpdatePreferences(automatic = false, available = false))
     val scope = rememberCoroutineScope()
     var biometricError by remember { mutableStateOf<String?>(null) }
 
@@ -189,6 +196,56 @@ fun SettingsScreen(onBack: () -> Unit) {
         }
     }
 
+    val updatesBlock: @Composable () -> Unit = {
+        SettingsSection("Обновления") {
+            Card(modifier = Modifier.fillMaxWidth(), shape = CutCornerShape(10.dp),
+                colors = CardDefaults.cardColors(containerColor = Surface),
+                border = BorderStroke(1.dp, Border.copy(alpha = 0.72f))) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("LanGhost Update Center", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                    Text("Официальный GitHub Releases · без автоматической загрузки APK",
+                        style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Автоматическая проверка", color = TextPrimary)
+                            Text("При открытии, не чаще раза в сутки", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        }
+                        Switch(checked = updatePreferences.automatic,
+                            enabled = updatePreferences.available,
+                            onCheckedChange = updateCoordinator::setAutomatic)
+                    }
+                    val result = updateState.result
+                    val status = when {
+                        updateState.checking -> "Проверяем обновления…"
+                        result is ReleaseCheck.Available -> "Доступна версия " + result.metadata.versionName + " · метаданные проверены"
+                        result == ReleaseCheck.Current -> "Установлена актуальная версия"
+                        result == ReleaseCheck.InvalidRelease -> "Некорректный релиз. Обновление заблокировано."
+                        result == ReleaseCheck.RateLimited -> "Лимит запросов GitHub. Повторите позже."
+                        result == ReleaseCheck.Unavailable -> "Не удалось связаться с GitHub."
+                        else -> "В этом сеансе результат проверки ещё не получен."
+                    }
+                    Text(status, color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
+                    if (updatePreferences.lastAttemptMs > 0) {
+                        val date = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(updatePreferences.lastAttemptMs))
+                        Text("Последняя попытка: " + date, color = TextTertiary, style = MaterialTheme.typography.bodySmall)
+                    }
+                    val notice = when (updateState.notice) {
+                        UpdateNotice.TOO_SOON -> "Повторная проверка доступна через минуту после последней попытки."
+                        UpdateNotice.STORAGE_UNAVAILABLE -> "Не удалось получить или сохранить настройки проверки."
+                        null -> null
+                    }
+                    if (notice != null) Text(notice, color = Danger, style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = updateCoordinator::checkManually,
+                        enabled = !updateState.checking && updatePreferences.available,
+                        modifier = Modifier.fillMaxWidth(), shape = CutCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Primary)) {
+                        Text("Проверить обновления")
+                    }
+                }
+            }
+        }
+    }
+
     val aboutBlock: @Composable () -> Unit = {
         SettingsSection("О приложении") {
             Card(
@@ -245,6 +302,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     ) {
                         privacyBlock()
                         reportBlock()
+                        updatesBlock()
                         aboutBlock()
                     }
                 }
@@ -262,6 +320,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     scanBlock()
                     privacyBlock()
                     reportBlock()
+                    updatesBlock()
                     aboutBlock()
                 }
             }
