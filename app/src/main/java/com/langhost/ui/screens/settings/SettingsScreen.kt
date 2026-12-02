@@ -30,6 +30,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.langhost.LanGhostApp
 import com.langhost.data.update.ReleaseCheck
 import com.langhost.data.update.ApkDownloadState
+import com.langhost.data.update.ApkRejection
 import com.langhost.data.update.UpdateNotice
 import com.langhost.data.update.UpdatePreferences
 import com.langhost.data.AppLockSettings
@@ -249,13 +250,27 @@ fun SettingsScreen(onBack: () -> Unit) {
                                     Text("Отменить загрузку")
                                 }
                             }
-                            ApkDownloadState.Staged -> Text("APK загружен, SHA-256 совпадает. Установка пока недоступна: проверка подписи ещё не подключена.",
+                            ApkDownloadState.Verifying -> {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Primary)
+                                Text("Проверяем сохранённый APK, пакет, версию и сертификаты…",
+                                    style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                OutlinedButton(onClick = updateCoordinator::cancelDownload, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Отменить")
+                                }
+                            }
+                            ApkDownloadState.Verified -> Text("APK прошёл предварительную проверку: SHA-256, пакет, версия и сертификаты совпадают. Системная установка ещё не подключена.",
                                 style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                             else -> {
                                 val error = when (download) {
                                     ApkDownloadState.Cancelled -> "Загрузка отменена"
                                     ApkDownloadState.Failed -> "Загрузка не завершена. Повторите попытку."
                                     ApkDownloadState.IntegrityFailure -> "Размер или контрольная сумма не совпадают. Файл отклонён."
+                                    is ApkDownloadState.VerificationFailed -> when (download.reason) {
+                                        ApkRejection.UNREADABLE -> "Не удалось прочитать APK. Файл отклонён."
+                                        ApkRejection.PACKAGE -> "Неверный пакет приложения. Файл отклонён."
+                                        ApkRejection.VERSION -> "Версия APK не соответствует обновлению. Файл отклонён."
+                                        ApkRejection.SIGNER -> "Сертификаты не совпадают или недоступны. Файл отклонён."
+                                    }
                                     else -> null
                                 }
                                 if (error != null) Text(error, color = Danger, style = MaterialTheme.typography.bodySmall)
@@ -267,7 +282,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                         }
                     }
                     Button(onClick = updateCoordinator::checkManually,
-                        enabled = !updateState.checking && downloadState !is ApkDownloadState.Running && updatePreferences.available,
+                        enabled = !updateState.checking && downloadState !is ApkDownloadState.Running && downloadState != ApkDownloadState.Verifying && updatePreferences.available,
                         modifier = Modifier.fillMaxWidth(), shape = CutCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Primary)) {
                         Text("Проверить обновления")

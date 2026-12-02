@@ -23,7 +23,9 @@ internal sealed interface ApkDownloadState {
     data object Cancelled : ApkDownloadState
     data object Failed : ApkDownloadState
     data object IntegrityFailure : ApkDownloadState
-    data object Staged : ApkDownloadState
+    data object Verifying : ApkDownloadState
+    data class VerificationFailed(val reason: ApkRejection) : ApkDownloadState
+    data object Verified : ApkDownloadState
 }
 
 internal enum class UpdateNotice { TOO_SOON, STORAGE_UNAVAILABLE }
@@ -50,6 +52,8 @@ internal class UpdateCheckCoordinator(context: Context) {
     private var downloadJob: Job? = null
     private var stagingInitialized = false
     private var stagedFile: File? = null
+    private var verifiedApk: VerifiedApk? = null
+    private val verifier = ApkVerifier(app)
 
     private fun initializeStaging() {
         if (!stagingInitialized) {
@@ -61,7 +65,7 @@ internal class UpdateCheckCoordinator(context: Context) {
     @Synchronized
     fun startDownload() {
         if (downloadJob?.isCompleted == false) return
-        if (mutableState.value.checking || mutableDownload.value == ApkDownloadState.Staged) return
+        if (mutableState.value.checking || mutableDownload.value == ApkDownloadState.Verified) return
         val release = mutableState.value.result as? ReleaseCheck.Available ?: return
         val job = scope.launch(start = CoroutineStart.LAZY) { download(release) }
         downloadJob = job
@@ -80,21 +84,28 @@ internal class UpdateCheckCoordinator(context: Context) {
             initializeStaging()
             val installed = PackageInfoCompat.getLongVersionCode(app.packageManager.getPackageInfo(app.packageName, 0))
             if (!ReleaseContract.newer(release.metadata, installed)) throw DownloadIntegrityException()
-            stagedFile = downloader.download(release.metadata) {
+            val file = downloader.download(release.metadata) {
                 mutableDownload.value = ApkDownloadState.Running(it)
             }
+            stagedFile = file
             currentCoroutineContext().ensureActive()
-            mutableDownload.value = ApkDownloadState.Staged
+            mutableDownload.value = ApkDownloadState.Verifying
+            verifiedApk = verifier.verify(file, release.metadata)
+            currentCoroutineContext().ensureActive()
+            mutableDownload.value = ApkDownloadState.Verified
             completed = true
         } catch (cancelled: CancellationException) {
             mutableDownload.value = ApkDownloadState.Cancelled
             throw cancelled
+        } catch (rejected: ApkVerificationException) {
+            mutableDownload.value = ApkDownloadState.VerificationFailed(rejected.reason)
         } catch (_: DownloadIntegrityException) {
             mutableDownload.value = ApkDownloadState.IntegrityFailure
         } catch (_: Exception) {
             mutableDownload.value = ApkDownloadState.Failed
         } finally {
             if (!completed) {
+                verifiedApk = null
                 stagedFile = null
                 try { downloader.clear() } catch (_: Exception) { /* Retry before next download. */ }
             }
@@ -132,6 +143,7 @@ internal class UpdateCheckCoordinator(context: Context) {
                 }) }
                 return
             }
+            verifiedApk = null
             stagedFile = null
             mutableDownload.value = ApkDownloadState.Idle
             try { downloader.clear() } catch (_: Exception) { stagingInitialized = false }
