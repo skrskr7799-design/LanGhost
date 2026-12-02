@@ -48,16 +48,33 @@ internal class ApkVerifier(context: Context) {
 
     suspend fun verify(file: File, metadata: ReleaseMetadata): VerifiedApk {
         val coroutine = currentCoroutineContext()
-        if (!file.isFile || file.length() != metadata.sizeBytes) throw DownloadIntegrityException()
+        if (!file.isFile) throw ApkVerificationException(ApkRejection.UNREADABLE)
+        if (file.length() != metadata.sizeBytes) throw DownloadIntegrityException()
         // Re-read the actual on-disk APK. Do not rely on a hash calculated before the write.
-        file.inputStream().use { input ->
-            copyApk(input, object : OutputStream() {
-                override fun write(b: Int) {}
-                override fun write(b: ByteArray, off: Int, len: Int) {}
-            }, metadata.sizeBytes, metadata.sha256, checkpoint = { coroutine.ensureActive() })
+        try {
+            file.inputStream().use { input ->
+                copyApk(input, object : OutputStream() {
+                    override fun write(b: Int) {}
+                    override fun write(b: ByteArray, off: Int, len: Int) {}
+                }, metadata.sizeBytes, metadata.sha256, checkpoint = { coroutine.ensureActive() })
+            }
+        } catch (mismatch: DownloadIntegrityException) {
+            throw mismatch
+        } catch (_: java.io.IOException) {
+            throw ApkVerificationException(ApkRejection.UNREADABLE)
+        } catch (_: SecurityException) {
+            throw ApkVerificationException(ApkRejection.UNREADABLE)
         }
         coroutine.ensureActive()
-        val (installed, candidate) = readIdentities(file)
+        val (installed, candidate) = try {
+            readIdentities(file)
+        } catch (rejected: ApkVerificationException) {
+            throw rejected
+        } catch (_: PackageManager.NameNotFoundException) {
+            throw ApkVerificationException(ApkRejection.UNREADABLE)
+        } catch (_: RuntimeException) {
+            throw ApkVerificationException(ApkRejection.UNREADABLE)
+        }
         val rejected = ApkIdentityPolicy.reject(metadata, installed, candidate)
         if (rejected != null) throw ApkVerificationException(rejected)
         coroutine.ensureActive()

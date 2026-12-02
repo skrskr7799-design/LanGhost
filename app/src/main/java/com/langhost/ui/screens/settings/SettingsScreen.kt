@@ -30,6 +30,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.langhost.LanGhostApp
+import com.langhost.MainActivity
 import com.langhost.data.update.UpdatePreferences
 import com.langhost.data.AppLockSettings
 import com.langhost.data.AppSettings
@@ -86,12 +87,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     var biometricError by remember { mutableStateOf<String?>(null) }
 
     var installSettingsError by remember { mutableStateOf(false) }
-    val installerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        updateCoordinator.installerReturned()
-    }
-    val installPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        updateCoordinator.permissionSettingsReturned()
-    }
+    val activity = context as? MainActivity
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -216,12 +212,12 @@ fun SettingsScreen(onBack: () -> Unit) {
                 onDownload = updateCoordinator::startDownload,
                 onCancel = updateCoordinator::cancelDownload,
                 onInstall = {
-                    scope.launch { updateCoordinator.install { intent -> installerLauncher.launch(intent) } }
+                    scope.launch { updateCoordinator.install { intent -> requireNotNull(activity).launchUpdateInstaller(intent) } }
                 },
                 onPermissionSettings = {
                     try {
                         installSettingsError = false
-                        installPermissionLauncher.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        requireNotNull(activity).launchUpdatePermissionSettings(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                             Uri.parse("package:" + context.packageName)))
                     } catch (_: Exception) { installSettingsError = true }
                 }

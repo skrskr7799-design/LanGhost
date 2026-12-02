@@ -1,6 +1,8 @@
 package com.langhost
 
 import android.os.Bundle
+import android.content.Intent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +17,25 @@ import com.langhost.ui.navigation.LanGhostNavHost
 import com.langhost.ui.theme.LanGhostTheme
 
 class MainActivity : FragmentActivity() {
+    // Register outside LockGate and navigation. Locking removes the settings composition
+    // when the installer opens, but must not unregister the result callback.
+    private val installerResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        (application as LanGhostApp).updateCoordinator.installerReturned()
+    }
+    private val permissionResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        (application as LanGhostApp).updateCoordinator.permissionSettingsReturned()
+    }
+
+    internal fun launchUpdateInstaller(intent: Intent) {
+        check(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
+        installerResult.launch(intent)
+    }
+
+    internal fun launchUpdatePermissionSettings(intent: Intent) {
+        check(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
+        permissionResult.launch(intent)
+    }
+
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

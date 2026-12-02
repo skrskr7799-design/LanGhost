@@ -42,7 +42,10 @@ internal fun copyApk(
 /** Private staging only; a successfully downloaded file is NOT yet trusted for installation. */
 internal class ApkDownloader(private val directory: File) {
     fun clear() {
-        directory.listFiles()?.filter { it.name.startsWith("pending-") }?.forEach {
+        if (!directory.exists()) return
+        if (!directory.isDirectory) throw IOException("Invalid staging directory")
+        val entries = directory.listFiles() ?: throw IOException("Cannot list staging directory")
+        entries.filter { it.name.startsWith("pending-") }.forEach {
             if (!it.delete() && it.exists()) throw IOException("Could not remove staged file")
         }
     }

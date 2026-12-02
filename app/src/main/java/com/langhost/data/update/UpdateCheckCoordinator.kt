@@ -3,6 +3,7 @@ package com.langhost.data.update
 import android.content.Context
 import android.content.Intent
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
 import java.io.File
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -56,7 +57,6 @@ internal class UpdateCheckCoordinator(context: Context) {
     val downloadState = mutableDownload.asStateFlow()
     private var downloadJob: Job? = null
     private var stagingInitialized = false
-    private var stagedFile: File? = null
     private var verifiedApk: VerifiedApk? = null
     private val verifier = ApkVerifier(app)
     private val installer = AndroidUpdateInstaller(app)
@@ -115,10 +115,9 @@ internal class UpdateCheckCoordinator(context: Context) {
     }
 
     private suspend fun discardStaged() {
-        withContext(Dispatchers.IO) {
+        withContext(NonCancellable + Dispatchers.IO) {
             verifiedApk?.let { try { installer.revoke(it) } catch (_: Exception) {} }
             verifiedApk = null
-            stagedFile = null
             try { downloader.clear() } catch (_: Exception) { stagingInitialized = false }
         }
     }
@@ -187,7 +186,6 @@ internal class UpdateCheckCoordinator(context: Context) {
             val file = downloader.download(release.metadata) {
                 mutableDownload.value = ApkDownloadState.Running(it)
             }
-            stagedFile = file
             currentCoroutineContext().ensureActive()
             mutableDownload.value = ApkDownloadState.Verifying
             verifiedApk = verifier.verify(file, release.metadata)
@@ -206,8 +204,7 @@ internal class UpdateCheckCoordinator(context: Context) {
         } finally {
             if (!completed) {
                 verifiedApk = null
-                stagedFile = null
-                try { downloader.clear() } catch (_: Exception) { /* Retry before next download. */ }
+                try { downloader.clear() } catch (_: Exception) { stagingInitialized = false }
             }
             gate.unlock()
         }
@@ -246,12 +243,10 @@ internal class UpdateCheckCoordinator(context: Context) {
                 }) }
                 return
             }
-            mutableInstallNotice.value = null
-            verifiedApk = null
-            stagedFile = null
-            mutableDownload.value = ApkDownloadState.Idle
-            try { downloader.clear() } catch (_: Exception) { stagingInitialized = false }
             mutableState.value = UpdateCheckState(checking = true)
+            mutableInstallNotice.value = null
+            discardStaged()
+            mutableDownload.value = ApkDownloadState.Idle
             val installed = PackageInfoCompat.getLongVersionCode(
                 app.packageManager.getPackageInfo(app.packageName, 0)
             )
@@ -259,7 +254,7 @@ internal class UpdateCheckCoordinator(context: Context) {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            mutableState.value = UpdateCheckState(notice = UpdateNotice.STORAGE_UNAVAILABLE)
+            mutableState.update { it.copy(checking = false, notice = UpdateNotice.STORAGE_UNAVAILABLE) }
         } finally {
             mutableState.update { it.copy(checking = false) }
             gate.unlock()

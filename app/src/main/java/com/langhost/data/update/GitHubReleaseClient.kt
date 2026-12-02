@@ -70,7 +70,10 @@ internal suspend fun evaluateRelease(
     val uri = GitHubReleaseUrls.metadata(release.tag) ?: return ReleaseCheck.InvalidRelease
     val bytes = loadMetadata(uri, manifest.sizeBytes.toInt())
     if (bytes.size.toLong() != manifest.sizeBytes) return ReleaseCheck.InvalidRelease
-    val metadata = ReleaseMetadataParser.parse(decodeUtf8(bytes)) ?: return ReleaseCheck.InvalidRelease
+    val text = try { decodeUtf8(bytes) } catch (_: java.nio.charset.CharacterCodingException) {
+        return ReleaseCheck.InvalidRelease
+    }
+    val metadata = ReleaseMetadataParser.parse(text) ?: return ReleaseCheck.InvalidRelease
     if (!ReleaseContract.valid(metadata, release.tag, release.assets)) return ReleaseCheck.InvalidRelease
     return if (ReleaseContract.newer(metadata, installedCode)) ReleaseCheck.Available(metadata, release.notes)
     else ReleaseCheck.Current
@@ -92,6 +95,8 @@ internal class GitHubReleaseClient {
         } catch (_: RateLimitException) {
             ReleaseCheck.RateLimited
         } catch (_: InvalidResponseException) {
+            ReleaseCheck.InvalidRelease
+        } catch (_: java.nio.charset.CharacterCodingException) {
             ReleaseCheck.InvalidRelease
         } catch (_: Exception) {
             ReleaseCheck.Unavailable
@@ -122,6 +127,7 @@ internal class GitHubReleaseClient {
             }
             try {
                 val status = connection.responseCode
+                remaining()
                 if (status == 429 || status == 403 &&
                     (connection.getHeaderField("X-RateLimit-Remaining") == "0" ||
                         connection.getHeaderField("Retry-After") != null)) throw RateLimitException()
