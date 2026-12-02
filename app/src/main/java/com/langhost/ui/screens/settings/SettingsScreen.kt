@@ -30,12 +30,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.langhost.LanGhostApp
-import com.langhost.data.update.ReleaseCheck
-import com.langhost.data.update.ApkDownloadState
-import com.langhost.data.update.ApkRejection
-import com.langhost.data.update.InstallNotice
-import com.langhost.data.update.installInProgress
-import com.langhost.data.update.UpdateNotice
 import com.langhost.data.update.UpdatePreferences
 import com.langhost.data.AppLockSettings
 import com.langhost.data.AppSettings
@@ -214,130 +208,24 @@ fun SettingsScreen(onBack: () -> Unit) {
 
     val updatesBlock: @Composable () -> Unit = {
         SettingsSection("Обновления") {
-            Card(modifier = Modifier.fillMaxWidth(), shape = CutCornerShape(10.dp),
-                colors = CardDefaults.cardColors(containerColor = Surface),
-                border = BorderStroke(1.dp, Border.copy(alpha = 0.72f))) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("LanGhost Update Center", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                    Text("Официальный GitHub Releases · без автоматической загрузки APK",
-                        style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Автоматическая проверка", color = TextPrimary)
-                            Text("При открытии, не чаще раза в сутки", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                        }
-                        Switch(checked = updatePreferences.automatic,
-                            enabled = updatePreferences.available,
-                            onCheckedChange = updateCoordinator::setAutomatic)
-                    }
-                    val result = updateState.result
-                    val status = when {
-                        updateState.checking -> "Проверяем обновления…"
-                        result is ReleaseCheck.Available -> "Доступна версия " + result.metadata.versionName + " · метаданные проверены"
-                        result == ReleaseCheck.Current -> "Установлена актуальная версия"
-                        result == ReleaseCheck.InvalidRelease -> "Некорректный релиз. Обновление заблокировано."
-                        result == ReleaseCheck.RateLimited -> "Лимит запросов GitHub. Повторите позже."
-                        result == ReleaseCheck.Unavailable -> "Не удалось связаться с GitHub."
-                        else -> "В этом сеансе результат проверки ещё не получен."
-                    }
-                    Text(status, color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
-                    if (updatePreferences.lastAttemptMs > 0) {
-                        val date = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(updatePreferences.lastAttemptMs))
-                        Text("Последняя попытка: " + date, color = TextTertiary, style = MaterialTheme.typography.bodySmall)
-                    }
-                    val notice = when (updateState.notice) {
-                        UpdateNotice.TOO_SOON -> "Повторная проверка доступна через минуту после последней попытки."
-                        UpdateNotice.STORAGE_UNAVAILABLE -> "Не удалось получить или сохранить настройки проверки."
-                        null -> null
-                    }
-                    if (notice != null) Text(notice, color = Danger, style = MaterialTheme.typography.bodySmall)
-                    if (result is ReleaseCheck.Available) {
-                        when (val download = downloadState) {
-                            is ApkDownloadState.Running -> {
-                                val progress = download.progress
-                                val fraction = (progress.received.toDouble() / progress.total).toFloat().coerceIn(0f, 1f)
-                                LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(), color = Primary)
-                                Text("${(fraction * 100).toInt()}% · ${progress.received / 1024} / ${progress.total / 1024} КиБ · ${progress.bytesPerSecond / 1024} КиБ/с",
-                                    style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                                OutlinedButton(onClick = updateCoordinator::cancelDownload, modifier = Modifier.fillMaxWidth()) {
-                                    Text("Отменить загрузку")
-                                }
-                            }
-                            ApkDownloadState.Verifying -> {
-                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Primary)
-                                Text("Проверяем сохранённый APK, пакет, версию и сертификаты…",
-                                    style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                                OutlinedButton(onClick = updateCoordinator::cancelDownload, modifier = Modifier.fillMaxWidth()) {
-                                    Text("Отменить")
-                                }
-                            }
-                            ApkDownloadState.Verified -> {
-                                Text("APK прошёл предварительную проверку. Android проверит подпись при установке.",
-                                    style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                                Button(onClick = {
-                                    scope.launch { updateCoordinator.install { intent -> installerLauncher.launch(intent) } }
-                                }, modifier = Modifier.fillMaxWidth(),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Primary)) {
-                                    Text("Установить обновление")
-                                }
-                                if (installNotice == InstallNotice.PERMISSION_REQUIRED) {
-                                    Text("Разрешите LanGhost установку приложений из этого источника в настройках Android. После возврата снова нажмите «Установить обновление».",
-                                        style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                                    OutlinedButton(onClick = {
-                                        try {
-                                            installSettingsError = false
-                                            installPermissionLauncher.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                                Uri.parse("package:" + context.packageName)))
-                                        } catch (_: Exception) { installSettingsError = true }
-                                    }, modifier = Modifier.fillMaxWidth()) { Text("Открыть настройки Android") }
-                                }
-                            }
-                            ApkDownloadState.PreparingInstall -> {
-                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Primary)
-                                Text("Повторная проверка APK перед установкой…", color = TextSecondary)
-                            }
-                            ApkDownloadState.InstallerOpen -> Text("Подтвердите обновление в системном установщике Android.",
-                                style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                            else -> {
-                                val error = when (download) {
-                                    ApkDownloadState.Cancelled -> "Загрузка отменена"
-                                    ApkDownloadState.InstallNotCompleted -> "Установка не подтверждена. Скачайте APK повторно."
-                                    ApkDownloadState.Failed -> "Загрузка не завершена. Повторите попытку."
-                                    ApkDownloadState.IntegrityFailure -> "Размер или контрольная сумма не совпадают. Файл отклонён."
-                                    is ApkDownloadState.VerificationFailed -> when (download.reason) {
-                                        ApkRejection.UNREADABLE -> "Не удалось прочитать APK. Файл отклонён."
-                                        ApkRejection.PACKAGE -> "Неверный пакет приложения. Файл отклонён."
-                                        ApkRejection.VERSION -> "Версия APK не соответствует обновлению. Файл отклонён."
-                                        ApkRejection.SIGNER -> "Сертификаты не совпадают или недоступны. Файл отклонён."
-                                    }
-                                    else -> null
-                                }
-                                if (error != null) Text(error, color = Danger, style = MaterialTheme.typography.bodySmall)
-                                Button(onClick = updateCoordinator::startDownload, enabled = !updateState.checking,
-                                    modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Primary)) {
-                                    Text(if (error == null) "Скачать APK" else "Повторить загрузку")
-                                }
-                            }
-                        }
-                    }
-                    val installationMessage = when (installNotice) {
-                        InstallNotice.UNSUPPORTED -> "В этой сборке установка APK не предусмотрена."
-                        InstallNotice.UNAVAILABLE -> "Не удалось открыть системный установщик. Проверьте настройки Android."
-                        InstallNotice.COMPLETED -> "Обновление установлено."
-                        else -> null
-                    }
-                    if (installationMessage != null) Text(installationMessage, color = TextSecondary,
-                        style = MaterialTheme.typography.bodySmall)
-                    if (installSettingsError) Text("Не удалось открыть настройки установки.", color = Danger,
-                        style = MaterialTheme.typography.bodySmall)
-                    Button(onClick = updateCoordinator::checkManually,
-                        enabled = !updateState.checking && downloadState !is ApkDownloadState.Running && downloadState != ApkDownloadState.Verifying && !installInProgress(downloadState) && updatePreferences.available,
-                        modifier = Modifier.fillMaxWidth(), shape = CutCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Primary)) {
-                        Text("Проверить обновления")
-                    }
+            UpdateCenterPanel(
+                check = updateState, download = downloadState, preferences = updatePreferences,
+                installNotice = installNotice, settingsError = installSettingsError,
+                onAutomatic = updateCoordinator::setAutomatic,
+                onCheck = updateCoordinator::checkManually,
+                onDownload = updateCoordinator::startDownload,
+                onCancel = updateCoordinator::cancelDownload,
+                onInstall = {
+                    scope.launch { updateCoordinator.install { intent -> installerLauncher.launch(intent) } }
+                },
+                onPermissionSettings = {
+                    try {
+                        installSettingsError = false
+                        installPermissionLauncher.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:" + context.packageName)))
+                    } catch (_: Exception) { installSettingsError = true }
                 }
-            }
+            )
         }
     }
 
