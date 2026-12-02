@@ -29,6 +29,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.langhost.LanGhostApp
 import com.langhost.data.update.ReleaseCheck
+import com.langhost.data.update.ApkDownloadState
 import com.langhost.data.update.UpdateNotice
 import com.langhost.data.update.UpdatePreferences
 import com.langhost.data.AppLockSettings
@@ -79,6 +80,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     val biometric by viewModel.biometricEnabled.collectAsState()
     val updateCoordinator = remember(context) { (context.applicationContext as LanGhostApp).updateCoordinator }
     val updateState by updateCoordinator.state.collectAsState()
+    val downloadState by updateCoordinator.downloadState.collectAsState()
     val updatePreferences by updateCoordinator.preferences.collectAsState(initial = UpdatePreferences(automatic = false, available = false))
     val scope = rememberCoroutineScope()
     var biometricError by remember { mutableStateOf<String?>(null) }
@@ -235,8 +237,37 @@ fun SettingsScreen(onBack: () -> Unit) {
                         null -> null
                     }
                     if (notice != null) Text(notice, color = Danger, style = MaterialTheme.typography.bodySmall)
+                    if (result is ReleaseCheck.Available) {
+                        when (val download = downloadState) {
+                            is ApkDownloadState.Running -> {
+                                val progress = download.progress
+                                val fraction = (progress.received.toDouble() / progress.total).toFloat().coerceIn(0f, 1f)
+                                LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(), color = Primary)
+                                Text("${(fraction * 100).toInt()}% · ${progress.received / 1024} / ${progress.total / 1024} КиБ · ${progress.bytesPerSecond / 1024} КиБ/с",
+                                    style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                OutlinedButton(onClick = updateCoordinator::cancelDownload, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Отменить загрузку")
+                                }
+                            }
+                            ApkDownloadState.Staged -> Text("APK загружен, SHA-256 совпадает. Установка пока недоступна: проверка подписи ещё не подключена.",
+                                style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            else -> {
+                                val error = when (download) {
+                                    ApkDownloadState.Cancelled -> "Загрузка отменена"
+                                    ApkDownloadState.Failed -> "Загрузка не завершена. Повторите попытку."
+                                    ApkDownloadState.IntegrityFailure -> "Размер или контрольная сумма не совпадают. Файл отклонён."
+                                    else -> null
+                                }
+                                if (error != null) Text(error, color = Danger, style = MaterialTheme.typography.bodySmall)
+                                Button(onClick = updateCoordinator::startDownload, enabled = !updateState.checking,
+                                    modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Primary)) {
+                                    Text(if (error == null) "Скачать APK" else "Повторить загрузку")
+                                }
+                            }
+                        }
+                    }
                     Button(onClick = updateCoordinator::checkManually,
-                        enabled = !updateState.checking && updatePreferences.available,
+                        enabled = !updateState.checking && downloadState !is ApkDownloadState.Running && updatePreferences.available,
                         modifier = Modifier.fillMaxWidth(), shape = CutCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Primary)) {
                         Text("Проверить обновления")

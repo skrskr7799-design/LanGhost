@@ -34,6 +34,15 @@ internal object GitHubReleaseUrls {
     fun metadata(tag: String): URI? =
         if (validTag(tag)) URI(DOWNLOAD + tag + "/update.json") else null
 
+    fun apk(metadata: ReleaseMetadata): URI? {
+        val tag = "v" + metadata.versionName
+        if (!ReleaseContract.valid(metadata, tag, listOf(
+                ReleaseAsset(metadata.apkAsset, metadata.sizeBytes),
+                ReleaseAsset(ReleaseContract.METADATA_ASSET, 1L)
+            ))) return null
+        return URI(DOWNLOAD + tag + "/" + metadata.apkAsset)
+    }
+
     /** Only known GitHub asset hosts may receive redirected asset requests. */
     fun assetRedirect(current: URI, location: String?): URI? {
         if (location.isNullOrBlank() || location.length > 8192) return null

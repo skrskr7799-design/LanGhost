@@ -1,6 +1,11 @@
 package com.langhost.data.update
 
 import android.content.Context
+import java.io.File
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import androidx.core.content.pm.PackageInfoCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -11,6 +16,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+
+internal sealed interface ApkDownloadState {
+    data object Idle : ApkDownloadState
+    data class Running(val progress: DownloadProgress) : ApkDownloadState
+    data object Cancelled : ApkDownloadState
+    data object Failed : ApkDownloadState
+    data object IntegrityFailure : ApkDownloadState
+    data object Staged : ApkDownloadState
+}
 
 internal enum class UpdateNotice { TOO_SOON, STORAGE_UNAVAILABLE }
 
@@ -30,6 +44,63 @@ internal class UpdateCheckCoordinator(context: Context) {
     private val mutableState = MutableStateFlow(UpdateCheckState())
     val state = mutableState.asStateFlow()
     val preferences = store.preferences
+    private val downloader = ApkDownloader(File(app.cacheDir, "update_staging"))
+    private val mutableDownload = MutableStateFlow<ApkDownloadState>(ApkDownloadState.Idle)
+    val downloadState = mutableDownload.asStateFlow()
+    private var downloadJob: Job? = null
+    private var stagingInitialized = false
+    private var stagedFile: File? = null
+
+    private fun initializeStaging() {
+        if (!stagingInitialized) {
+            downloader.clear()
+            stagingInitialized = true
+        }
+    }
+
+    @Synchronized
+    fun startDownload() {
+        if (downloadJob?.isCompleted == false) return
+        if (mutableState.value.checking || mutableDownload.value == ApkDownloadState.Staged) return
+        val release = mutableState.value.result as? ReleaseCheck.Available ?: return
+        val job = scope.launch(start = CoroutineStart.LAZY) { download(release) }
+        downloadJob = job
+        job.start()
+    }
+
+    @Synchronized
+    fun cancelDownload() { downloadJob?.cancel() }
+
+    private suspend fun download(release: ReleaseCheck.Available) {
+        if (!gate.tryLock()) return
+        var completed = false
+        try {
+            if (mutableState.value.result != release) return
+            mutableDownload.value = ApkDownloadState.Running(DownloadProgress(0, release.metadata.sizeBytes, 0))
+            initializeStaging()
+            val installed = PackageInfoCompat.getLongVersionCode(app.packageManager.getPackageInfo(app.packageName, 0))
+            if (!ReleaseContract.newer(release.metadata, installed)) throw DownloadIntegrityException()
+            stagedFile = downloader.download(release.metadata) {
+                mutableDownload.value = ApkDownloadState.Running(it)
+            }
+            currentCoroutineContext().ensureActive()
+            mutableDownload.value = ApkDownloadState.Staged
+            completed = true
+        } catch (cancelled: CancellationException) {
+            mutableDownload.value = ApkDownloadState.Cancelled
+            throw cancelled
+        } catch (_: DownloadIntegrityException) {
+            mutableDownload.value = ApkDownloadState.IntegrityFailure
+        } catch (_: Exception) {
+            mutableDownload.value = ApkDownloadState.Failed
+        } finally {
+            if (!completed) {
+                stagedFile = null
+                try { downloader.clear() } catch (_: Exception) { /* Retry before next download. */ }
+            }
+            gate.unlock()
+        }
+    }
 
     fun setAutomatic(enabled: Boolean) {
         scope.launch {
@@ -50,6 +121,8 @@ internal class UpdateCheckCoordinator(context: Context) {
     private suspend fun check(manual: Boolean) {
         if (!gate.tryLock()) return
         try {
+            // Cleanup leftovers from a previous process even when automatic checks are disabled.
+            try { initializeStaging() } catch (_: Exception) { /* No download until cleanup succeeds. */ }
             val admission = store.claim(System.currentTimeMillis(), manual)
             if (admission != CheckAdmission.ALLOWED) {
                 if (manual) mutableState.update { it.copy(notice = when (admission) {
@@ -59,6 +132,9 @@ internal class UpdateCheckCoordinator(context: Context) {
                 }) }
                 return
             }
+            stagedFile = null
+            mutableDownload.value = ApkDownloadState.Idle
+            try { downloader.clear() } catch (_: Exception) { stagingInitialized = false }
             mutableState.value = UpdateCheckState(checking = true)
             val installed = PackageInfoCompat.getLongVersionCode(
                 app.packageManager.getPackageInfo(app.packageName, 0)
